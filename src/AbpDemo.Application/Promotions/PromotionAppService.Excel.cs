@@ -4,6 +4,7 @@ using System.Data;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using AbpDemo.Localization;
@@ -138,6 +139,9 @@ public partial class PromotionAppService
             {
                 plan.Validation = await manager.ValidateDraftAsync(plan.Program, draft.Input.RuleTreeJson,
                     plan.Breaks, plan.Gifts, plan.Exclusions, newIds);
+                var tree = JsonSerializer.Deserialize<RuleTree>(plan.Validation.RuleTreeJson, PromotionRules.Json);
+                if (!PromotionRules.HasConditions(tree?.Root))
+                    workbook.AddNoConditionWarning(read, draft, plan.Program.Code);
             }
             catch (BusinessException ex)
             {
@@ -149,7 +153,8 @@ public partial class PromotionAppService
                 foreach (System.Collections.DictionaryEntry item in ex.Data)
                     message = message.Replace("{" + item.Key + "}", Convert.ToString(item.Value, CultureInfo.InvariantCulture));
                 workbook.AddBusinessIssue(read, draft, code, message,
-                    (ex.Data["Tier"] as int?) ?? (ex.Data["Idx"] as int?), ex.Data["Idx"] as int?, ex.Data["Path"] as string);
+                    (ex.Data["Tier"] as int?) ?? (ex.Data["Idx"] as int?), ex.Data["Idx"] as int?, ex.Data["Path"] as string,
+                    ex.Data["Field"] as string);
             }
         }
         if (read.ErrorCount > 0 || !commit)
@@ -159,8 +164,11 @@ public partial class PromotionAppService
         var newPrograms = plans.Where(x => x.Target is null).Select(x => x.Program).ToList();
         if (newPrograms.Count > 0)
         {
-            await programs.InsertManyAsync(newPrograms, cancellationToken: token);
-            await CurrentUnitOfWork!.SaveChangesAsync(token);
+            await ReportingTakenCodeAsync(newPrograms, async () =>
+            {
+                await programs.InsertManyAsync(newPrograms, cancellationToken: token);
+                await CurrentUnitOfWork!.SaveChangesAsync(token);
+            });
         }
 
         foreach (var plan in plans)

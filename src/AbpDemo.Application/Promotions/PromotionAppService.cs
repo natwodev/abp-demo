@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using AbpDemo.Permissions;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.Extensions.Logging;
 using Volo.Abp;
 using Volo.Abp.Application.Dtos;
 using Volo.Abp.BlobStoring;
@@ -76,9 +77,12 @@ public partial class PromotionAppService(PromotionManager manager, PromotionRule
             await AuthorizationService.CheckAsync(AbpDemoPermissions.Promotions.Duplicate);
             await Repository<PromotionProgram>().GetAsync(sourceId.Value);
         }
-        await SaveAsync(program, input, true);
-        await RecordAsync(program.Id, sourceId.HasValue ? PromotionAction.Duplicated : PromotionAction.Created, sourceId?.ToString());
-        await CurrentUnitOfWork!.SaveChangesAsync();
+        await ReportingTakenCodeAsync([program], async () =>
+        {
+            await SaveAsync(program, input, true);
+            await RecordAsync(program.Id, sourceId.HasValue ? PromotionAction.Duplicated : PromotionAction.Created, sourceId?.ToString());
+            await CurrentUnitOfWork!.SaveChangesAsync();
+        });
         return await MapAsync(program);
     }
 
@@ -87,10 +91,51 @@ public partial class PromotionAppService(PromotionManager manager, PromotionRule
     public virtual async Task<PromotionDto> UpdateAsync(Guid id, SavePromotionDto input)
     {
         var program = await VersionedAsync(id, input.ConcurrencyStamp);
-        await SaveAsync(program, input, false);
-        await RecordAsync(id, PromotionAction.Updated);
-        await CurrentUnitOfWork!.SaveChangesAsync();
+        await ReportingTakenCodeAsync([program], async () =>
+        {
+            await SaveAsync(program, input, false);
+            await RecordAsync(id, PromotionAction.Updated);
+            await CurrentUnitOfWork!.SaveChangesAsync();
+        });
         return await MapAsync(program);
+    }
+
+    // Hai người cùng lưu một mã thì cả hai đều qua bước kiểm tra trùng; chỉ mục duy nhất chặn người sau bằng
+    // lỗi cơ sở dữ liệu thô. Đổi lỗi đó thành «mã đã tồn tại».
+    private async Task ReportingTakenCodeAsync(IReadOnlyList<PromotionProgram> programs, Func<Task> save)
+    {
+        try
+        {
+            await save();
+        }
+        catch (Exception exception) when (exception is not (BusinessException or OperationCanceledException))
+        {
+            if (await FindTakenCodeAsync(programs) is { } code)
+                throw new BusinessException(PromotionErrorCodes.PromotionCodeExists).WithData("Code", code);
+            throw;
+        }
+    }
+
+    // Giao dịch đang chạy đã hỏng nên phải tra bằng kết nối khác. Tra không được thì để nguyên lỗi ban đầu.
+    private async Task<string?> FindTakenCodeAsync(IReadOnlyList<PromotionProgram> programs)
+    {
+        try
+        {
+            using var check = LazyServiceProvider.LazyGetRequiredService<IUnitOfWorkManager>()
+                .Begin(requiresNew: true, isTransactional: false);
+            using var includeDeleted = LazyServiceProvider.LazyGetRequiredService<IDataFilter>().Disable<ISoftDelete>();
+            foreach (var program in programs)
+            {
+                var (id, code) = (program.Id, program.Code);
+                if (await Repository<PromotionProgram>().AnyAsync(x => x.Code == code && x.Id != id))
+                    return code;
+            }
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            Logger.LogWarning(exception, "Could not check whether the promotion code is taken");
+        }
+        return null;
     }
 
     [Authorize(AbpDemoPermissions.Promotions.Duplicate)]
@@ -146,9 +191,14 @@ public partial class PromotionAppService(PromotionManager manager, PromotionRule
 
     public virtual Task<PromotionRuleValidationDto> ValidateRuleAsync(ValidatePromotionRuleDto input)
     {
-        var (_, issues) = validator.Validate(input.PromotionType, input.RuleTreeJson);
+        var (tree, issues) = validator.Validate(input.PromotionType, input.RuleTreeJson);
         return Task.FromResult(new PromotionRuleValidationDto(issues.Count == 0,
-            issues.Select(x => new PromotionRuleIssueDto(x.Path, x.Code, L[PromotionErrorCodes.Prefix + x.Code])).ToList()));
+            issues.Select(x => new PromotionRuleIssueDto(x.Path, x.Code,
+                L[PromotionErrorCodes.Prefix + (x.Detail ?? x.Code)])).ToList())
+        {
+            Warnings = issues.Count == 0 && !PromotionRules.HasConditions(tree!.Root)
+                ? [L["PromoUI:NoConditionWarning"]] : []
+        });
     }
 
     public virtual async Task<IReadOnlyList<PromotionPresetDto>> GetPresetsAsync(PromotionType? type = null)
@@ -232,7 +282,8 @@ public partial class PromotionAppService(PromotionManager manager, PromotionRule
         foreach (var row in input.Breaks ?? [])
         {
             if (row is null)
-                throw new BusinessException(PromotionErrorCodes.PromotionBreakInvalid).WithData("Idx", breaks.Count + 1);
+                throw new BusinessException(PromotionErrorCodes.PromotionBreakInvalid).WithData("Idx", breaks.Count + 1)
+                    .WithData("Detail", L[PromotionErrorCodes.Prefix + "TierMissing"].Value);
             var tier = new PromotionBreak(GuidGenerator.Create())
             {
                 PromotionProgramId = programId, Idx = breaks.Count + 1, Description = row.Description?.Trim() ?? "",

@@ -54,6 +54,10 @@ public static class PromotionRules
     public static bool IsProductDimension(string? dimension) =>
         dimension is "PRODUCT" or "PRODUCT_CLASS" or "PRODUCT_GROUP";
 
+    /// <summary>Cây không có điều kiện nào (chỉ có nhóm rỗng) nghĩa là chương trình áp cho mọi đơn.</summary>
+    public static bool HasConditions(RuleNode? node) => node is not null &&
+        (node.Type is "PREDICATE" or "MUST_HAVE" || node.Children?.Any(HasConditions) == true);
+
     private static DimensionDefinition Flat(string code, params string[] operators) =>
         new(code, DimensionType.Flat, ProductBasedType.None, operators, ["D", "G", "L"]);
     private static DimensionDefinition Computed(string code) =>
@@ -90,4 +94,5 @@ public sealed record RuleNode(string? Type, IReadOnlyList<RuleNode?>? Children =
     string? Operator = null, string? UomCode = null, IReadOnlyList<RuleValue?>? Values = null);
 public sealed record RuleValue(string? Id = null, string? Code = null, string? Name = null,
     decimal? Quantity = null, string? UomCode = null);
-public sealed record RuleIssue(string Path, string Code);
+/// <summary><paramref name="Detail"/>: khoá lời nhắc cụ thể hơn khoá của <paramref name="Code"/>.</summary>
+public sealed record RuleIssue(string Path, string Code, string? Detail = null);

@@ -136,6 +136,14 @@ internal sealed class WorkbookRead
     public int ErrorCount { get; private set; }
     public List<WorkbookDraft> Drafts { get; } = [];
     public List<PromotionExcelErrorDto> Errors { get; } = [];
+    /// <summary>Điều cần người nhập để ý nhưng không chặn việc nhập.</summary>
+    public List<PromotionExcelErrorDto> Warnings { get; } = [];
+
+    public void Warn(PromotionExcelErrorDto warning)
+    {
+        if (Warnings.Count < 100)
+            Warnings.Add(warning);
+    }
 
     public void Add(PromotionExcelErrorDto error)
     {
@@ -144,7 +152,8 @@ internal sealed class WorkbookRead
             Errors.Add(error);
     }
 
-    public PromotionExcelResultDto ToResult(int imported = 0) => new(ProgramCount, imported, ErrorCount, Errors);
+    public PromotionExcelResultDto ToResult(int imported = 0) =>
+        new(ProgramCount, imported, ErrorCount, Errors) { Warnings = Warnings };
 }
 
 internal sealed record WorkbookDraft(int Row, string Key, SavePromotionDto Input)

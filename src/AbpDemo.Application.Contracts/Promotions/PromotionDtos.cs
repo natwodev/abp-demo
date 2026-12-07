@@ -86,7 +86,11 @@ public class PromotionFreeItemDto
 public sealed record PromotionVersionDto(string ConcurrencyStamp);
 public sealed record ValidatePromotionRuleDto(PromotionType PromotionType, string RuleTreeJson);
 public sealed record PromotionRuleIssueDto(string Path, string Code, string Message);
-public sealed record PromotionRuleValidationDto(bool IsValid, IReadOnlyList<PromotionRuleIssueDto> Issues);
+public sealed record PromotionRuleValidationDto(bool IsValid, IReadOnlyList<PromotionRuleIssueDto> Issues)
+{
+    /// <summary>Vẫn lưu được nhưng nên xem lại.</summary>
+    public IReadOnlyList<string> Warnings { get; init; } = [];
+}
 public sealed record SavePromotionPresetDto(string Name, string? Description, PromotionType PromotionType,
     string RuleTreeJson, bool IsShared);
 public sealed record PromotionPresetDto(Guid Id, string Name, string? Description, PromotionType PromotionType,

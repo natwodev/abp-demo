@@ -61,6 +61,10 @@
     @if (Notice is not null) { <Alert Color="Color.Info" Visible>@Notice</Alert> }
     @if (Model is { } model)
     {
+        @if (!Root.HasLeaf)
+        {
+            <Alert Color="Color.Warning" Visible data-test-id="no-condition-warning">@L["PromoUI:NoConditionWarning"]</Alert>
+        }
         @if (model.Status == PromotionStatus.Rejected && RejectedStep is { } rejection)
         {
             <div class="alert alert-danger promo-reject-banner" role="alert" data-test-id="reject-banner">

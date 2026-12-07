@@ -1,11 +1,12 @@
 @inherits PromotionUiComponent
 
-<Table Narrow>
+<div class="promo-table-wrap">
+<Table Narrow Class="promo-order-lines">
     <TableHeader><TableRow>
         <TableHeaderCell>#</TableHeaderCell><TableHeaderCell>@L["PromoUI:Product"]</TableHeaderCell>
-        <TableHeaderCell>@L["PromoUI:Unit"]</TableHeaderCell><TableHeaderCell>@L["PromoUI:Quantity"]</TableHeaderCell>
-        <TableHeaderCell>@L["PromoUI:UnitPrice"]</TableHeaderCell><TableHeaderCell>@L["PromoUI:LineAmount"]</TableHeaderCell>
-        <TableHeaderCell>@L["PromoUI:Discount"]</TableHeaderCell>
+        <TableHeaderCell>@L["PromoUI:Unit"]</TableHeaderCell><TableHeaderCell Class="promo-num">@L["PromoUI:Quantity"]</TableHeaderCell>
+        <TableHeaderCell Class="promo-num">@L["PromoUI:UnitPrice"]</TableHeaderCell><TableHeaderCell Class="promo-num">@L["PromoUI:LineAmount"]</TableHeaderCell>
+        <TableHeaderCell Class="promo-num">@L["PromoUI:Discount"]</TableHeaderCell>
     </TableRow></TableHeader>
     <TableBody>
         @foreach (var line in Lines)
@@ -15,12 +16,14 @@
                 <td>@line.ProductCode · @line.ProductName
                     @if (line.IsFreeItem) { <span class="promo-status promo-status-Completed">@L["PromoUI:FreeItem"]</span> }
                 </td>
-                <td>@(line.UomName ?? line.UomCode)</td><td>@Number(line.Quantity)</td>
-                <td>@Money(line.UnitPrice)</td><td>@Money(line.Amount)</td><td>@Money(line.Discount)</td>
+                <td>@(line.UomName ?? line.UomCode)</td><td class="promo-num">@Number(line.Quantity)</td>
+                <td class="promo-num">@Money(line.UnitPrice)</td><td class="promo-num">@Money(line.Amount)</td>
+                <td class="promo-num">@Money(line.Discount)</td>
             </tr>
         }
     </TableBody>
 </Table>
+</div>
 
 @code {
     [Parameter, EditorRequired] public IReadOnlyList<SalesOrderLineDto> Lines { get; set; } = [];

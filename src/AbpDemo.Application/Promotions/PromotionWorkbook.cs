@@ -284,12 +284,17 @@ internal sealed partial class PromotionWorkbook(IStringLocalizer<AbpDemoResource
     public void AddExclusionIssue(WorkbookRead read, int row)
         => AddIssue(read, Exclusions, row, "ExcludedCode", "Reference");
 
+    public void AddNoConditionWarning(WorkbookRead read, WorkbookDraft draft, string code) =>
+        read.Warn(new(Sheet(Programs.Name), draft.Row, Header("Code"),
+            string.Format(CultureInfo.CurrentCulture, L("NoCondition"), code)));
+
     public void AddBusinessIssue(WorkbookRead read, WorkbookDraft draft, string code, string message,
-        int? tierIndex, int? giftIndex, string? path)
+        int? tierIndex, int? giftIndex, string? path, string? field)
     {
         var (layout, row, column) = code switch
         {
-            "AbpDemo:PromotionBreakInvalid" => (Tiers, draft.Tiers.GetValueOrDefault(tierIndex ?? 0).Row, "BreakValue"),
+            "AbpDemo:PromotionBreakInvalid" => (Tiers, draft.Tiers.GetValueOrDefault(tierIndex ?? 0).Row, field ?? "BreakValue"),
+            "AbpDemo:PromotionFields" => (Programs, draft.Row, field ?? "Code"),
             "AbpDemo:PromotionBreakBudget" => (Tiers, draft.Tiers.GetValueOrDefault(tierIndex ?? 0).Row, "Budget"),
             "AbpDemo:PromotionBreakGiftRequired" => (Tiers, draft.Tiers.GetValueOrDefault(tierIndex ?? 0).Row, "Tier"),
             "AbpDemo:PromotionGiftInvalid" => (Gifts, draft.Gifts.GetValueOrDefault((tierIndex ?? 0, giftIndex ?? 0)).Row, "Product"),

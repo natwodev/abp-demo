@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json.Serialization;
 
 namespace AbpDemo.Promotions;
 
@@ -53,4 +54,8 @@ public sealed record EngineResult(decimal SubTotal, decimal DiscountTotal, decim
     IReadOnlyList<EngineRejected> Rejected, IReadOnlyList<EngineWarning> Warnings)
 {
     public IReadOnlyList<EngineGiftGroup> GiftGroups { get; init; } = [];
+
+    /// <summary>Engine lỗi giữa chừng: kết quả chỉ còn tiền hàng, không có khuyến mãi nào.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool CalculationFailed { get; init; }
 }

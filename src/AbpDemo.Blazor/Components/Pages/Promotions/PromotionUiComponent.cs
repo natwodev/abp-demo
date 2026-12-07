@@ -56,6 +56,6 @@ public abstract class PromotionUiComponent : AbpDemoComponentBase
     protected string FormatBudget(decimal value, BudgetUnit unit) =>
         unit == BudgetUnit.Amount ? L["Explanation:Money", Number(value)] : Number(value);
 
-    protected static string Money(decimal value) => value.ToString("N2", CultureInfo.CurrentCulture);
+    protected string Money(decimal value) => L["Explanation:Money", PromotionDisplay.Amount(value, CultureInfo.CurrentCulture)];
     protected static string Stamp(DateTime value) => value.ToString("g", CultureInfo.CurrentCulture);
 }

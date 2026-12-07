@@ -46,6 +46,8 @@ public sealed record SalesOrderPreviewDto(PromotionSimulationDto Simulation, str
     IReadOnlyList<SalesOrderGiftGroupDto> GiftGroups, IReadOnlyList<SalesOrderSuggestionDto> Suggestions)
 {
     public bool NeedsGiftSelection => GiftGroups.Any(x => x.Pending);
+    /// <summary>Không tính được khuyến mãi; xác nhận thì đơn không có khuyến mãi nào.</summary>
+    public bool CalculationFailed { get; init; }
 }
 
 public sealed record SalesOrderConfirmationDto(SalesOrderDetailDto? Order, SalesOrderPreviewDto? Review);

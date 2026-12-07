@@ -22,4 +22,5 @@ public sealed record PromotionExcelResultDto(int ProgramCount, int ImportedCount
     IReadOnlyList<PromotionExcelErrorDto> Errors)
 {
     public bool IsValid => ErrorCount == 0;
+    public IReadOnlyList<PromotionExcelErrorDto> Warnings { get; init; } = [];
 }

@@ -16,7 +16,7 @@
 .so-line-grid {
     display: grid;
     grid-template-columns: minmax(9rem, 2fr) minmax(6rem, 1.12fr) minmax(4rem, .75fr) minmax(5rem, 1fr)
-        minmax(4.5rem, 1fr) minmax(3.6rem, .8fr) auto;
+        minmax(6rem, 1fr) minmax(3.6rem, .8fr) auto;
     gap: .45rem;
     align-items: center;
 }
@@ -25,7 +25,7 @@
 .so-line:last-child { padding-bottom: 0; }
 .so-line-headers { color: var(--promo-muted); font-size: .78rem; font-weight: 650; margin: .5rem 0 .25rem; }
 .so-line-amount, .so-line-stock { font-size: .83rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.so-line-amount { font-weight: 650; }
+.so-line-amount { font-weight: 650; white-space: nowrap; }
 .so-advisory h2 { margin-bottom: .55rem; }
 .so-advisory > section, .so-advisory > details { border-top: 1px solid var(--promo-border); padding-top: .7rem; margin-top: .7rem; }
 .so-advisory summary { cursor: pointer; }
@@ -54,8 +54,8 @@
 }
 @media (min-width: 1250px) and (max-width: 1450px) {
     .so-line-grid {
-        grid-template-columns: minmax(7rem, 1.8fr) minmax(5rem, 1fr) minmax(3.6rem, .7fr) minmax(4.4rem, .85fr)
-            minmax(4.15rem, .85fr) minmax(3.15rem, .65fr) auto;
+        grid-template-columns: minmax(6.5rem, 1.8fr) minmax(4.6rem, 1fr) minmax(3.4rem, .7fr) minmax(4.4rem, .85fr)
+            minmax(5.6rem, .85fr) minmax(3.15rem, .65fr) auto;
     }
 }
 @container sales-lines (max-width: 36rem) {

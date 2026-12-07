@@ -298,7 +298,24 @@ public partial class SalesOrderAppService(PromotionCatalog catalog, PromotionEng
         {
             Logger.LogWarning(exception, "Promotion calculation failed");
             var subtotal = context.Order.Lines.Sum(x => x.Amount);
-            return new(subtotal, 0, subtotal, new Dictionary<int, decimal>(), [], [], [new(PromotionReason.ConfigurationError)]);
+            return new(subtotal, 0, subtotal, new Dictionary<int, decimal>(), [], [], [new(PromotionReason.ConfigurationError)])
+            {
+                CalculationFailed = true
+            };
+        }
+    }
+
+    // Gợi ý mua thêm chỉ để tham khảo: engine lỗi ở bước này thì bỏ gợi ý, không chặn việc lập đơn.
+    private IReadOnlyList<EngineSuggestion> Suggest(CalculationContext context, IReadOnlySet<Guid> activeProducts)
+    {
+        try
+        {
+            return engine.Suggest(context.Order, context.Offers, context.Resources, activeProducts);
+        }
+        catch (Exception exception) when (exception is not (OperationCanceledException or OutOfMemoryException))
+        {
+            Logger.LogWarning(exception, "Promotion suggestion failed");
+            return [];
         }
     }
 

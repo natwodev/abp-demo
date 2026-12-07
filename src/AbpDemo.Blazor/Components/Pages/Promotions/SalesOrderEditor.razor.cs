@@ -138,7 +138,8 @@ public partial class SalesOrderEditor
             PromotionChannelId = order.PromotionChannelId, WarehouseLocationId = order.WarehouseLocationId,
             Note = order.Note, Lines = order.Lines.Where(x => !x.IsFreeItem).Select(x => new SalesOrderLineInput
             {
-                ProductId = x.ProductId, UomId = x.UomId, Quantity = x.Quantity, UnitPrice = x.UnitPrice
+                ProductId = x.ProductId, UomId = x.UomId, Quantity = PromotionDisplay.Trim(x.Quantity),
+                UnitPrice = PromotionDisplay.Trim(x.UnitPrice)
             }).ToList()
         };
         OrderDate = Input.OrderDate;
@@ -240,7 +241,7 @@ public partial class SalesOrderEditor
     {
         var product = Lookups.Products.FirstOrDefault(x => x.Id == line.ProductId);
         var unit = Units(line.ProductId).FirstOrDefault(x => x.Id == line.UomId);
-        return decimal.Round((product?.Price ?? 0) * (unit?.ConversionRate ?? 0), 2, MidpointRounding.AwayFromZero);
+        return PromotionDisplay.Trim(decimal.Round((product?.Price ?? 0) * (unit?.ConversionRate ?? 0), 2, MidpointRounding.AwayFromZero));
     }
 
     private static bool Fits(decimal value, int scale) => value >= 0 && decimal.Round(value, scale) == value &&
@@ -350,12 +351,12 @@ public partial class SalesOrderEditor
     private Task AddSuggestionAsync(SalesOrderSuggestionDto suggestion)
     {
         if (suggestion.LineIdx is { } idx)
-            Input.Lines[idx - 1].Quantity += suggestion.Quantity;
+            Input.Lines[idx - 1].Quantity = PromotionDisplay.Trim(Input.Lines[idx - 1].Quantity + suggestion.Quantity);
         else
         {
             var line = new SalesOrderLineInput
             {
-                ProductId = suggestion.ProductId, UomId = suggestion.UomId, Quantity = suggestion.Quantity
+                ProductId = suggestion.ProductId, UomId = suggestion.UomId, Quantity = PromotionDisplay.Trim(suggestion.Quantity)
             };
             line.UnitPrice = DefaultPrice(line);
             Input.Lines.Add(line);
@@ -412,12 +413,14 @@ public partial class SalesOrderEditor
         if (result?.Review is { } review)
         {
             SetPreview(review);
-            Notice = L["SO:ReviewChanged"];
+            Notice = L[review.CalculationFailed ? "SO:ConfirmWithoutPromotion" : "SO:ReviewChanged"];
             if (review.NeedsGiftSelection)
                 OpenGifts();
         }
         if (result?.Order is { } confirmed)
         {
+            // Lời nhắc «bấm lần nữa» / «đơn đã đổi» của lượt trước không còn đúng khi đã xác nhận.
+            Notice = null;
             ResetPreview();
             if (Id is null)
                 Navigation.NavigateTo($"sales-orders/{confirmed.Header.Id}");

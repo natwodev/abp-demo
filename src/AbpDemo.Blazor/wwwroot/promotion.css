@@ -149,6 +149,17 @@ button.promo-chip:not(:disabled):hover { border-color: var(--promo-accent); }
 .promo-page .table :is(select, input) { width: 100%; max-width: 16rem; }
 .promo-page .table select { min-width: 5rem; }
 
+/* Bảng dòng hàng: chữ chỉ xuống dòng ở ranh giới từ, số không bao giờ bị cắt đôi; hẹp quá thì cuộn ngang.
+   Cần !important vì Blazorise đặt lề ô 1.25rem !important, riêng lề đã làm 7 cột tràn khung ở 1366. */
+.promo-page .table.promo-order-lines :is(th, td) { overflow-wrap: normal; word-break: normal; padding-inline: .45rem !important; }
+.promo-page .table.promo-order-lines th { white-space: nowrap; }
+.promo-page .table.promo-order-lines td:nth-child(2) { min-width: 9rem; }
+.promo-page .table.promo-order-lines :is(th, td).promo-num {
+    white-space: nowrap;
+    text-align: end;
+    font-variant-numeric: tabular-nums;
+}
+
 .promo-gifts > .promo-fieldset,
 .promo-page .promo-fieldset:has(> .table > tbody > tr[data-test-id="sim-line"]) {
     width: 100%;

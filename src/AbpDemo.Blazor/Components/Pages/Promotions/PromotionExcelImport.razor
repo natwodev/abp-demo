@@ -55,6 +55,18 @@
                             </table>
                         </div>
                     }
+                    @if (result.Warnings.Count > 0)
+                    {
+                        <div class="alert alert-warning" role="status" data-test-id="import-warnings">
+                            <strong>@L["PromoUI:ImportWarnings"]</strong>
+                            <ul class="mb-0">
+                                @foreach (var warning in result.Warnings)
+                                {
+                                    <li>@warning.Sheet · @L["PromoUI:ExcelRow"] @warning.Row: @warning.Message</li>
+                                }
+                            </ul>
+                        </div>
+                    }
                 }
             </div>
         </ModalBody>

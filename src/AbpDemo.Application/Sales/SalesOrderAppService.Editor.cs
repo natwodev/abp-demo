@@ -107,10 +107,12 @@ public partial class SalesOrderAppService
         var context = await LoadEditorAsync(new() { Order = orderInput, GiftSelections = input.Preview.GiftSelections });
         EnsureTypeActive(context.OrderType);
         var result = Calculate(context);
-        if (result.GiftGroups.Any(x => x.Pending) || !SelectionsMatch(context.Order, result) ||
-            input.ReviewToken != ReviewToken(orderInput, context, result))
+        // Engine lỗi thì không còn nhóm quà để đối chiếu. Người dùng phải đọc cảnh báo ở lần bấm đầu rồi bấm lần hai
+        // mới được xác nhận đơn không khuyến mãi, kể cả khi màn hình đã hiện sẵn kết quả lỗi đó.
+        if (result.GiftGroups.Any(x => x.Pending) || (!result.CalculationFailed && !SelectionsMatch(context.Order, result)) ||
+            input.ReviewToken != ReviewToken(orderInput, context, result, confirming: true))
         {
-            var review = await BuildPreviewAsync(context, result, orderInput);
+            var review = await BuildPreviewAsync(context, result, orderInput, confirming: true);
             await operation.CompleteAsync();
             return new(null, review);
         }
@@ -279,9 +281,11 @@ public partial class SalesOrderAppService
         order.GiftSelections!.All(choice => result.GiftGroups.Any(x => x.Key == choice.Key && !x.Pending &&
             x.Options.Any(option => option.CanSelect) && x.Selected.ToHashSet().SetEquals(choice.Value)));
 
-    private static string ReviewToken(SalesOrderInput input, CalculationContext context, EngineResult result) =>
+    // Khi engine lỗi, mã của lần xem thử khác mã của lần bấm xác nhận đầu tiên; còn lại hai mã giống nhau.
+    private static string ReviewToken(SalesOrderInput input, CalculationContext context, EngineResult result, bool confirming) =>
         Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
         {
+            Acknowledged = confirming && result.CalculationFailed,
             input.CustomerId, input.OrderDate, input.OrderTime, input.PromotionChannelId, input.WarehouseLocationId,
             OrderTypeId = context.OrderType?.Id, context.Customer.CompanyId, context.SkipsPromotion,
             Lines = context.Order.Lines.Select(x => new { ProductId = x.Product.Id, x.UomId, x.Quantity, x.UnitPrice }),
@@ -293,17 +297,18 @@ public partial class SalesOrderAppService
             })
         }, PromotionRules.Json)));
 
-    private async Task<SalesOrderPreviewDto> BuildPreviewAsync(CalculationContext context, EngineResult result, SalesOrderInput input)
+    private async Task<SalesOrderPreviewDto> BuildPreviewAsync(CalculationContext context, EngineResult result, SalesOrderInput input,
+        bool confirming = false)
     {
         var activeProducts = (await Repository<Product>().GetListAsync(x => x.IsActive)).ToDictionary(x => x.Id, x => x.Name);
-        var suggestions = engine.Suggest(context.Order, context.Offers, context.Resources, activeProducts.Keys.ToHashSet());
+        var suggestions = result.CalculationFailed ? [] : Suggest(context, activeProducts.Keys.ToHashSet());
         var productIds = result.GiftGroups.SelectMany(x => x.Options).Select(x => x.ProductId)
             .Concat(suggestions.SelectMany(x => x.Award.Gifts).Select(x => x.ProductId)).Distinct().ToArray();
         var productNames = (await Repository<Product>().GetListAsync(x => productIds.Contains(x.Id)))
             .ToDictionary(x => x.Id, x => x.Name);
         var units = (await Repository<UnitOfMeasure>().GetListAsync()).ToDictionary(x => x.Id, x => x.Name);
         var explained = await ExplainAsync(result, context.Resources);
-        return new(await MapSimulationAsync(explained, context), ReviewToken(input, context, result), result.GiftGroups
+        return new(await MapSimulationAsync(explained, context), ReviewToken(input, context, result, confirming), result.GiftGroups
             .Select(group => new SalesOrderGiftGroupDto(group.Key.BreakId, group.Key.LineIdx, group.Program, group.Tier,
                 group.ChooseOne, group.Pending, group.Options.Select(x => new SalesOrderGiftOptionDto(x.Id,
                     productNames.GetValueOrDefault(x.ProductId, ""), units.GetValueOrDefault(x.UomId, ""),
@@ -313,6 +318,9 @@ public partial class SalesOrderAppService
                     ? trace.Percent : null, x.Award.Discount,
                 x.Award.Gifts.GroupBy(g => (g.ProductId, g.UomId)).Select(g => new SalesOrderSuggestionGiftDto(
                     productNames[g.Key.ProductId], units[g.Key.UomId], g.Sum(y => y.Quantity))).ToList(),
-                x.ChooseOne)).ToList());
+                x.ChooseOne)).ToList())
+        {
+            CalculationFailed = result.CalculationFailed
+        };
     }
 }

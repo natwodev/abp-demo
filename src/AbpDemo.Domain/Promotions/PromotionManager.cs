@@ -6,6 +6,8 @@ using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
 using AbpDemo.Catalog;
+using AbpDemo.Localization;
+using Microsoft.Extensions.Localization;
 using Volo.Abp;
 using Volo.Abp.Data;
 using Volo.Abp.Domain.Entities;
@@ -40,11 +42,8 @@ public class PromotionManager(PromotionRuleValidator validator, PromotionCatalog
         program.Code = program.Code.Trim().ToUpperInvariant();
         program.Description = program.Description.Trim();
         program.ExclusivityGroupCode = program.ExclusivityGroupCode?.Trim().ToUpperInvariant();
-        if (program.Code.Length is 0 or > 32 || program.Description.Length is 0 or > 255 ||
-            program.FromDate == default || program.ApplyFor.Length is 0 or > 8 || program.ExclusivityGroupCode?.Length > 64 ||
-            !Enum.IsDefined(program.PromotionType) || !Enum.IsDefined(program.PromoBy) ||
-            !Enum.IsDefined(program.BreakBy) || !Enum.IsDefined(program.SelectionMode))
-            throw new BusinessException(PromotionErrorCodes.PromotionFields);
+        if (FieldProblem(program) is { } field)
+            throw Invalid(PromotionErrorCodes.PromotionFields, field.Column, field.Detail);
         if (program.PromoEndDate)
         {
             program.ToDate ??= program.FromDate == DateOnly.MaxValue ? program.FromDate : program.FromDate.AddDays(1);
@@ -72,12 +71,8 @@ public class PromotionManager(PromotionRuleValidator validator, PromotionCatalog
         var locations = (await Repository<WarehouseLocation>().GetListAsync()).ToDictionary(x => x.Id);
         foreach (var tier in breaks)
         {
-            if (string.IsNullOrWhiteSpace(tier.Description) || tier.Description.Length > 500 ||
-                tier.BreakValue <= 0 || !Fits(tier.BreakValue, 4) || tier.MaxCount < 0 ||
-                tier.UpperLimit < 0 || !Fits(tier.UpperLimit, 2) || !Fits(tier.Discount, 2) ||
-                (program.PromoBy != PromoBy.Q && tier.Discount <= 0) ||
-                (program.PromoBy == PromoBy.P && tier.Discount > 100))
-                throw new BusinessException(PromotionErrorCodes.PromotionBreakInvalid).WithData("Idx", tier.Idx);
+            if (TierProblem(program.PromoBy, tier) is { } problem)
+                throw Invalid(PromotionErrorCodes.PromotionBreakInvalid, problem.Column, problem.Detail).WithData("Idx", tier.Idx);
             ValidateThreshold(tier.SuggestedThresholdType, tier.SuggestedThresholdValue);
 
             if (tier.PromotionBudgetId is { } budgetId &&
@@ -154,9 +149,41 @@ public class PromotionManager(PromotionRuleValidator validator, PromotionCatalog
     {
         var (tree, issues) = validator.Validate(type, json);
         if (issues.FirstOrDefault() is { } issue)
-            throw new BusinessException(PromotionErrorCodes.Prefix + issue.Code).WithData("Path", issue.Path);
+        {
+            var error = new BusinessException(PromotionErrorCodes.Prefix + issue.Code).WithData("Path", issue.Path);
+            throw issue.Detail is { } detail ? error.WithData("Detail", Text(detail)) : error;
+        }
         return tree!;
     }
+
+    private string Text(string key) =>
+        LazyServiceProvider.LazyGetRequiredService<IStringLocalizer<AbpDemoResource>>()[PromotionErrorCodes.Prefix + key];
+
+    // Mã lỗi giữ nguyên theo nhóm; "Detail" nói chính xác sai gì, "Field" để tệp Excel chỉ đúng cột.
+    private BusinessException Invalid(string code, string column, string detail) =>
+        new BusinessException(code).WithData("Field", column).WithData("Detail", Text(detail));
+
+    private static (string Column, string Detail)? FieldProblem(PromotionProgram program) =>
+        program.Code.Length == 0 ? ("Code", "CodeRequired") :
+        program.Code.Length > 32 ? ("Code", "CodeTooLong") :
+        program.Description.Length is 0 or > 255 ? ("Description", "NameLength") :
+        program.FromDate == default ? ("From", "FromDateRequired") :
+        program.ApplyFor.Length is 0 or > 8 ? ("ApplyFor", "ApplyForLength") :
+        program.ExclusivityGroupCode?.Length > 64 ? ("Group", "GroupTooLong") :
+        !Enum.IsDefined(program.PromotionType) ? ("Type", "OptionInvalid") :
+        !Enum.IsDefined(program.PromoBy) ? ("PromoBy", "OptionInvalid") :
+        !Enum.IsDefined(program.BreakBy) ? ("BreakBy", "OptionInvalid") :
+        !Enum.IsDefined(program.SelectionMode) ? ("Selection", "OptionInvalid") : null;
+
+    private static (string Column, string Detail)? TierProblem(PromoBy promoBy, PromotionBreak tier) =>
+        string.IsNullOrWhiteSpace(tier.Description) || tier.Description.Length > 500 ? ("Description", "TierDescription") :
+        tier.BreakValue <= 0 ? ("BreakValue", "TierValuePositive") :
+        !Fits(tier.BreakValue, 4) ? ("BreakValue", "TierValueScale") :
+        tier.MaxCount < 0 ? ("MaxCount", "TierMaxCount") :
+        tier.UpperLimit < 0 || !Fits(tier.UpperLimit, 2) ? ("Cap", "TierUpperLimit") :
+        !Fits(tier.Discount, 2) ? ("Discount", "TierDiscountScale") :
+        promoBy != PromoBy.Q && tier.Discount <= 0 ? ("Discount", "TierDiscountPositive") :
+        promoBy == PromoBy.P && tier.Discount > 100 ? ("Discount", "TierPercentTooHigh") : null;
 
     private async Task<bool> CodeExistsAsync(string code, Guid id)
     {

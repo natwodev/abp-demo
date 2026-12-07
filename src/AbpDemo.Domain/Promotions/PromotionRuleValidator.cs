@@ -31,7 +31,7 @@ public class PromotionRuleValidator : DomainService
 
         void Inspect(RuleNode? node, string path, int depth)
         {
-            void Issue(string code) => issues.Add(new(path, code));
+            void Issue(string code, string? detail = null) => issues.Add(new(path, code, detail));
             if (depth > 10 || ++nodes > 1000)
             {
                 Issue(depth > 10 ? "RuleDepth" : "RuleSize");
@@ -87,9 +87,9 @@ public class PromotionRuleValidator : DomainService
             if (PromotionRules.IsProductDimension(node.Dimension) && string.IsNullOrWhiteSpace(node.UomCode))
                 Issue("RuleUom");
             if (node.Dimension == "DATE_RANGE" && !TryDates(values, out _, out _))
-                Issue("RuleDateRange");
+                Issue("RuleDateRange", values.All(v => IsDate(v!.Code, out _)) ? "RuleDateOrder" : "RuleDateFormat");
             if (node.Dimension == "TIME_OF_DAY" && !TryTimes(values, out _, out _))
-                Issue("RuleTimeRange");
+                Issue("RuleTimeRange", values.All(v => IsTime(v!.Code, out _)) ? "RuleTimeOrder" : "RuleTimeFormat");
             if (node.Dimension == "DAY_OF_WEEK" && values.Any(v => !PromotionRules.Weekdays.Contains(v!.Code)))
                 Issue("RuleDay");
         }
@@ -98,18 +98,18 @@ public class PromotionRuleValidator : DomainService
     internal static bool TryDates(IReadOnlyList<RuleValue?> values, out DateOnly from, out DateOnly to)
     {
         from = to = default;
-        return values.Count == 2 &&
-            DateOnly.TryParseExact(values[0]?.Code, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out from) &&
-            DateOnly.TryParseExact(values[1]?.Code, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out to) &&
-            from <= to;
+        return values.Count == 2 && IsDate(values[0]?.Code, out from) && IsDate(values[1]?.Code, out to) && from <= to;
     }
+
+    private static bool IsDate(string? code, out DateOnly value) =>
+        DateOnly.TryParseExact(code, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out value);
+
+    private static bool IsTime(string? code, out TimeOnly value) =>
+        TimeOnly.TryParseExact(code, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out value);
 
     internal static bool TryTimes(IReadOnlyList<RuleValue?> values, out TimeOnly from, out TimeOnly to)
     {
         from = to = default;
-        return values.Count == 2 &&
-            TimeOnly.TryParseExact(values[0]?.Code, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out from) &&
-            TimeOnly.TryParseExact(values[1]?.Code, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out to) &&
-            from <= to;
+        return values.Count == 2 && IsTime(values[0]?.Code, out from) && IsTime(values[1]?.Code, out to) && from <= to;
     }
 }

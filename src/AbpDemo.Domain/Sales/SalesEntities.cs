@@ -19,6 +19,7 @@ public class SalesOrder(Guid id) : AuditedAggregateRoot<Guid>(id)
     public decimal NetTotal { get; set; }
     public Promotions.SalesOrderStatus Status { get; set; }
     public string? Note { get; set; }
+    public string? GiftSelectionsJson { get; set; }
 }
 
 public class SalesOrderLine(Guid id) : Entity<Guid>(id)

@@ -7,7 +7,7 @@ using Xunit;
 
 namespace AbpDemo;
 
-public class PromotionEngineTests
+public partial class PromotionEngineTests
 {
     private static readonly DateOnly Today = new(2026, 12, 7);
     private static readonly Guid CompanyId = Guid.NewGuid();

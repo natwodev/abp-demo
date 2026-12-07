@@ -22,6 +22,7 @@ public class AbpDemoPermissionDefinitionProvider : PermissionDefinitionProvider
 
         var orders = group.AddPermission(AbpDemoPermissions.SalesOrders.Default, L("Permission:SalesOrders"));
         orders.AddChild(AbpDemoPermissions.SalesOrders.Create, L("Permission:" + AbpDemoPermissions.SalesOrders.Create));
+        orders.AddChild(AbpDemoPermissions.SalesOrders.Confirm, L("Permission:" + AbpDemoPermissions.SalesOrders.Confirm));
         orders.AddChild(AbpDemoPermissions.SalesOrders.Cancel, L("Permission:" + AbpDemoPermissions.SalesOrders.Cancel));
     }
 

@@ -1,0 +1,102 @@
+@inherits AbpDemoComponentBase
+
+<div class="so-lookup">
+    <input class="form-control form-control-sm" type="search" autocomplete="off" role="combobox"
+           aria-label="@Label" aria-expanded="@Open.ToString().ToLowerInvariant()" aria-controls="@ListId"
+           aria-activedescendant="@(Open && Active >= 0 ? OptionId(Active) : null)" aria-autocomplete="list"
+           placeholder="@L["PromoUI:Search"]" data-test-id="@TestId" disabled="@Disabled" value="@Text"
+           @onfocus="Focus" @onblur="Close" @oninput="Search" @onkeydown="KeyAsync" />
+    @if (Open)
+    {
+        var rows = Matches();
+        <ul id="@ListId" class="so-lookup-options" role="listbox" aria-label="@Label">
+            @for (var i = 0; i < rows.Count; i++)
+            {
+                var row = rows[i];
+                var index = i;
+                <li id="@OptionId(index)" role="option" aria-selected="@((index == Active).ToString().ToLowerInvariant())"
+                    class="@(index == Active ? "so-lookup-active" : null)"
+                    @onmousedown:preventDefault @onclick="() => ChooseAsync(row)">
+                    <strong>@row.Code</strong> <span>@row.Name</span>
+                </li>
+            }
+            @if (rows.Count == 0) { <li role="presentation">@L["PromoUI:NoResults"]</li> }
+            @if (Value.HasValue && Value != Guid.Empty)
+            {
+                <li role="presentation" @onmousedown:preventDefault @onclick="() => ChooseAsync(null)">@L["SO:ClearSelection"]</li>
+            }
+        </ul>
+    }
+</div>
+
+@code {
+    [Parameter] public IReadOnlyList<PromotionLookupDto> Items { get; set; } = [];
+    [Parameter] public Guid? Value { get; set; }
+    [Parameter] public EventCallback<Guid?> ValueChanged { get; set; }
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter] public string? TestId { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public string? Fallback { get; set; }
+
+    private readonly string ListId = $"so-lookup-{Guid.NewGuid():N}";
+    private string Text { get; set; } = "";
+    private string Term { get; set; } = "";
+    private bool Open { get; set; }
+    private int Active { get; set; } = -1;
+
+    protected override void OnParametersSet()
+    {
+        if (Disabled)
+            Open = false;
+        if (!Open)
+            Text = ItemText(Items.FirstOrDefault(x => x.Id == Value)) ?? Fallback ?? "";
+    }
+
+    private void Focus()
+    {
+        Term = "";
+        Active = -1;
+        Open = true;
+    }
+    private void Search(ChangeEventArgs args)
+    {
+        Text = Term = args.Value?.ToString() ?? "";
+        Active = Matches().Count > 0 ? 0 : -1;
+        Open = true;
+    }
+    private void Close()
+    {
+        Open = false;
+        Text = ItemText(Items.FirstOrDefault(x => x.Id == Value)) ?? Fallback ?? "";
+    }
+    private Task ChooseAsync(PromotionLookupDto? row)
+    {
+        Open = false;
+        Text = ItemText(row) ?? "";
+        return ValueChanged.InvokeAsync(row?.Id);
+    }
+
+    private async Task KeyAsync(KeyboardEventArgs args)
+    {
+        if (args.Key == "Escape")
+        {
+            Close();
+            return;
+        }
+        var rows = Matches();
+        if (args.Key is "ArrowDown" or "ArrowUp")
+        {
+            Open = true;
+            if (rows.Count > 0)
+                Active = Math.Clamp(Active + (args.Key == "ArrowDown" ? 1 : -1), 0, rows.Count - 1);
+        }
+        if (args.Key == "Enter" && Open && Active >= 0 && Active < rows.Count)
+            await ChooseAsync(rows[Active]);
+    }
+
+    private List<PromotionLookupDto> Matches() => Items.Where(x =>
+        CultureInfo.CurrentCulture.CompareInfo.IndexOf(x.Name, Term.Trim(), CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace) >= 0 ||
+        x.Code.Contains(Term.Trim(), StringComparison.OrdinalIgnoreCase)).Take(40).ToList();
+    private string OptionId(int index) => $"{ListId}-{index}";
+    private static string? ItemText(PromotionLookupDto? row) => row is null ? null : $"{row.Code} · {row.Name}";
+}

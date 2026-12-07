@@ -23,7 +23,11 @@ public sealed record EngineLine(int Idx, EngineProduct Product, Guid UomId, deci
 
 public sealed record EngineOrder(DateOnly Date, TimeOnly? Time, Guid CompanyId, Guid? SalesPersonId,
     IReadOnlyDictionary<string, IReadOnlyList<DimensionValue>> Attributes, IReadOnlyList<EngineLine> Lines,
-    bool HasPriorOrder = false, IReadOnlySet<Guid>? UsedPrograms = null, bool IncludeOpen = false);
+    bool HasPriorOrder = false, IReadOnlySet<Guid>? UsedPrograms = null, bool IncludeOpen = false)
+{
+    public IReadOnlyDictionary<EngineGiftKey, IReadOnlyList<Guid>>? GiftSelections { get; init; }
+    public bool ResolvePendingGifts { get; init; }
+}
 
 public sealed record EngineOffer(PromotionProgram Program, IReadOnlyList<PromotionBreak> Breaks,
     IReadOnlyList<PromotionFreeItem> FreeItems, IReadOnlySet<Guid> Exclusions);
@@ -42,4 +46,7 @@ public sealed record EngineRejected(Guid ProgramId, string Code, string Descript
 public sealed record EngineWarning(PromotionReason Reason, string? ProgramCode = null, Guid? ProductId = null);
 public sealed record EngineResult(decimal SubTotal, decimal DiscountTotal, decimal NetTotal,
     IReadOnlyDictionary<int, decimal> LineDiscounts, IReadOnlyList<EngineApplied> Applied,
-    IReadOnlyList<EngineRejected> Rejected, IReadOnlyList<EngineWarning> Warnings);
+    IReadOnlyList<EngineRejected> Rejected, IReadOnlyList<EngineWarning> Warnings)
+{
+    public IReadOnlyList<EngineGiftGroup> GiftGroups { get; init; } = [];
+}

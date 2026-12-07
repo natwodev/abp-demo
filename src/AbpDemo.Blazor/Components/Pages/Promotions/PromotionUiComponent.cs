@@ -50,5 +50,5 @@ public abstract class PromotionUiComponent : AbpDemoComponentBase
     protected static string Date(DateOnly? value) => value?.ToString("d", CultureInfo.CurrentCulture) ?? "—";
     protected static string Number(decimal value) => value.ToString("#,0.####", CultureInfo.CurrentCulture);
     protected static string Money(decimal value) => value.ToString("N2", CultureInfo.CurrentCulture);
-    protected static string Stamp(DateTime value) => value.ToLocalTime().ToString("g", CultureInfo.CurrentCulture);
+    protected static string Stamp(DateTime value) => value.ToString("g", CultureInfo.CurrentCulture);
 }

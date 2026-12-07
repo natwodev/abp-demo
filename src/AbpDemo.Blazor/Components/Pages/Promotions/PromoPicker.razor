@@ -19,13 +19,13 @@
                             <strong>@entry.Row.Code</strong><span>@entry.Row.Name</span>
                         </label>
                     }
-                    @if (rows.Count == 0) { <p class="promo-empty">@L["PromoUI:NoResults"]</p> }
+                    @if (rows.Count == 0) { <p class="promo-empty">@L[Loading ? "PromoUI:Loading" : "PromoUI:NoResults"]</p> }
                 </div>
             </ModalBody>
             <ModalFooter>
                 <Button Color="Color.Secondary" Clicked="Cancel">@L["PromoUI:Close"]</Button>
                 <button class="btn btn-primary" type="button" data-test-id="picker-confirm"
-                        disabled="@(!AllowEmpty && Selected.Count == 0)" @onclick="ConfirmAsync">@L["PromoUI:Apply"]</button>
+                        disabled="@(Loading || (!AllowEmpty && Selected.Count == 0))" @onclick="ConfirmAsync">@L["PromoUI:Apply"]</button>
             </ModalFooter>
         </div>
     </ModalContent>
@@ -34,6 +34,7 @@
 @code {
     [Parameter, EditorRequired] public string Title { get; set; } = "";
     [Parameter] public IReadOnlyList<PromotionLookupDto> Rows { get; set; } = [];
+    [Parameter] public bool Loading { get; set; }
     [Parameter] public IReadOnlyList<string> InitialSelection { get; set; } = [];
     [Parameter] public bool Multiple { get; set; } = true;
     [Parameter] public bool AllowEmpty { get; set; } = true;
@@ -42,9 +43,16 @@
     [Parameter] public EventCallback<IReadOnlyList<PromotionLookupDto>> Confirm { get; set; }
 
     private readonly HashSet<string> Selected = new(StringComparer.OrdinalIgnoreCase);
+    private bool SelectionInitialized { get; set; }
     private string Search { get; set; } = "";
 
-    protected override void OnInitialized() => Selected.UnionWith(InitialSelection);
+    protected override void OnParametersSet()
+    {
+        if (Loading || SelectionInitialized)
+            return;
+        Selected.UnionWith(InitialSelection);
+        SelectionInitialized = true;
+    }
     internal static string Key(PromotionLookupDto row) => row.Id?.ToString() ?? row.Code;
 
     private void Toggle(PromotionLookupDto row, bool select)

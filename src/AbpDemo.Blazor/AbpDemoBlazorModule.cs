@@ -1,6 +1,8 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Security.Cryptography.X509Certificates;
+using System.Threading.Tasks;
 using Blazorise;
 using Blazorise.Bootstrap5;
 using Blazorise.Icons.FontAwesome;
@@ -8,6 +10,8 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.Localization;
+using Microsoft.AspNetCore.RequestLocalization;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -129,6 +133,16 @@ public class AbpDemoBlazorModule : AbpModule
         // Add services to the container.
         context.Services.AddRazorComponents()
             .AddInteractiveServerComponents();
+
+        Configure<AbpRequestLocalizationOptions>(options =>
+        {
+            options.RequestLocalizationOptionConfigurators.Add((_, localization) =>
+            {
+                localization.RequestCultureProviders = localization.RequestCultureProviders
+                    .Where(provider => provider is not AcceptLanguageHeaderRequestCultureProvider).ToList();
+                return Task.CompletedTask;
+            });
+        });
 
         if (!configuration.GetValue<bool>("App:DisablePII"))
         {

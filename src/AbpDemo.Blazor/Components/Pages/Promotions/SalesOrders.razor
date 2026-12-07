@@ -7,7 +7,7 @@
 <PageTitle>@L["Menu:SalesOrders"]</PageTitle>
 <div class="promo-page">
     <header class="promo-header">
-        <h1>@L["Menu:SalesOrders"] @if (Detail is { } order) { <span class="promo-document-code">· @order.Header.OrderNo</span> }</h1>
+        <h1>@L["Menu:SalesOrders"]@if (Detail is { } order) { <span class="promo-document-code">@($" · {order.Header.OrderNo}")</span> }</h1>
         @if (Id.HasValue) { <a class="btn btn-outline-secondary btn-sm" href="sales-orders">@L["PromoUI:Back"]</a> }
     </header>
     @if (Error is not null) { <Alert Color="Color.Danger" Visible>@Error</Alert> }
@@ -50,6 +50,7 @@
     }
     else if (Detail is { } detail)
     {
+        var benefits = detail.Discounts.Where(entry => entry.DiscountAmount > 0 || entry.FreeProductId.HasValue).ToList();
         <section class="promo-card promo-content">
             <div class="promo-toolbar">
                 <div>
@@ -78,17 +79,17 @@
                     <TableHeaderCell>@L["PromoUI:BudgetCost"]</TableHeaderCell>
                 </TableRow></TableHeader>
                 <TableBody>
-                    @foreach (var entry in detail.Discounts)
+                    @foreach (var entry in benefits)
                     {
                         var line = detail.Lines.FirstOrDefault(x => entry.SalesOrderLineId.HasValue && x.Id == entry.SalesOrderLineId);
                         <TableRow @key="entry.Id">
                             <TableRowCell>@entry.Description</TableRowCell><TableRowCell>@line?.Idx</TableRowCell>
                             <TableRowCell>@Money(entry.DiscountAmount)</TableRowCell>
-                            <TableRowCell>@(entry.FreeQuantity is { } quantity ? $"{Number(quantity)} {line?.UomCode} · {line?.ProductName}" : "—")</TableRowCell>
+                            <TableRowCell>@(entry.FreeQuantity is { } quantity ? $"{Number(quantity)} {line?.UomName ?? line?.UomCode} · {line?.ProductName}" : "—")</TableRowCell>
                             <TableRowCell>@Number(entry.BudgetCost)</TableRowCell>
                         </TableRow>
                     }
-                    @if (detail.Discounts.Count == 0) { <tr><td colspan="5">@L["PromoUI:NoResults"]</td></tr> }
+                    @if (benefits.Count == 0) { <tr><td colspan="5">@L["PromoUI:NoResults"]</td></tr> }
                 </TableBody>
             </Table>
         </PromoSection>

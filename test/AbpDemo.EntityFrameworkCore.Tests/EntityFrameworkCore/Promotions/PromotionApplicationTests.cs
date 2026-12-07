@@ -7,6 +7,7 @@ using AbpDemo.Sales;
 using Volo.Abp.Data;
 using Volo.Abp.Domain.Entities;
 using Volo.Abp.Domain.Repositories;
+using Volo.Abp.Localization;
 using Xunit;
 
 namespace AbpDemo.EntityFrameworkCore.Promotions;
@@ -121,16 +122,98 @@ public class PromotionApplicationTests : AbpDemoEntityFrameworkCoreTestBase
         Assert.Equal(PromotionChangeType.NoOp, Assert.Single(savedOutsideCampaign.Logs).ChangeType);
     }
 
-    private async Task<(decimal Stock, decimal Budget, decimal Allocation)> ResourcesAsync()
+    [Theory]
+    [InlineData("vi", "Chọn ít nhất một giá trị hợp lệ.")]
+    [InlineData("en", "Select at least one valid value.")]
+    public async Task Rule_validation_returns_the_node_path_separately_from_the_message(string language, string message)
+    {
+        using var culture = CultureHelper.Use(language);
+        const string json = """
+            {"version":"1.0","root":{"type":"ALL","children":[{"type":"PREDICATE","dimension":"CUSTOMER","operator":"IN","values":[]}]}}
+            """;
+        var result = await promotions.ValidateRuleAsync(new(PromotionType.D, json));
+
+        Assert.False(result.IsValid);
+        var issue = Assert.Single(result.Issues);
+        Assert.Equal("$.root.children[0]", issue.Path);
+        Assert.Equal(message, issue.Message);
+    }
+
+    [Fact]
+    public async Task Case_promotion_keeps_both_gift_units_and_saves_only_real_benefits()
+    {
+        using var culture = CultureHelper.Use("vi");
+        var customer = Assert.Single(await lookups.GetCustomersAsync("KH007"));
+        var product = Assert.Single(await lookups.GetProductsAsync("SP001"));
+        var units = await lookups.GetUnitsAsync(product.Id);
+        var cases = Assert.Single(units, x => x.Code == "THUNG");
+        var sampleId = Assert.Single((await promotions.GetListAsync(new() { Search = "TET27-THUNG" })).Items).Id;
+        var sample = await promotions.GetAsync(sampleId);
+        Assert.Equal(new[] { "CHAI", "THUNG" }, sample.Breaks
+            .Select(tier => Assert.Single(units, unit => unit.Id == Assert.Single(tier.FreeItems).UomId).Code));
+
+        await WithUnitOfWorkAsync(async () =>
+        {
+            var budget = await GetRequiredService<IRepository<PromotionBudget, Guid>>().GetAsync(x => x.Code == "NS-QUA");
+            var tiers = GetRequiredService<IRepository<PromotionBreak, Guid>>();
+            foreach (var tier in await tiers.GetListAsync(x => x.PromotionProgramId == sampleId))
+            {
+                tier.PromotionBudgetId = budget.Id;
+                await tiers.UpdateAsync(tier);
+            }
+        });
+
+        var initial = await ResourcesAsync("NS-QUA", "KHO-BAC");
+        var input = new SalesOrderInput
+        {
+            CustomerId = customer.Id!.Value, OrderDate = new DateOnly(2026, 12, 7),
+            Lines = [new() { ProductId = product.Id!.Value, UomId = cases.Id!.Value, Quantity = 15 }]
+        };
+        var preview = await orders.SimulateAsync(input);
+        var giftPromotion = Assert.Single(preview.Applied);
+        Assert.Equal(sampleId, giftPromotion.ProgramId);
+        Assert.Contains("1 Thùng Trà chanh 350 ml", giftPromotion.Explanation);
+        Assert.Contains("6 Chai Trà chanh 350 ml", giftPromotion.Explanation);
+        Assert.DoesNotContain("tổng tiền giảm", giftPromotion.Explanation);
+        Assert.Equal(initial, await ResourcesAsync("NS-QUA", "KHO-BAC"));
+
+        var saved = await orders.CreateAsync(input);
+        Assert.Matches("^SO-20261207-[0-9A-F]{10}$", saved.Header.OrderNo);
+        Assert.Equal("Thùng", Assert.Single(saved.Lines, line => !line.IsFreeItem).UomName);
+        Assert.Equal(2, saved.Discounts.Count);
+        Assert.All(saved.Discounts, benefit =>
+        {
+            Assert.Equal(sampleId, benefit.PromotionProgramId);
+            Assert.Equal(0, benefit.DiscountAmount);
+            Assert.Equal(product.Id, benefit.FreeProductId);
+            var line = Assert.Single(saved.Lines, line => line.Id == benefit.SalesOrderLineId);
+            Assert.True(line.IsFreeItem);
+            Assert.Equal(line.Quantity, benefit.FreeQuantity);
+            Assert.Equal(line.Quantity, benefit.BudgetCost);
+            Assert.Equal(line.UomCode == "THUNG" ? "Thùng" : "Chai", line.UomName);
+        });
+        Assert.Equal((initial.Stock - 30, initial.Budget - 7, initial.Allocation + 7),
+            await ResourcesAsync("NS-QUA", "KHO-BAC"));
+
+        await orders.CancelAsync(saved.Header.Id);
+        Assert.Equal(initial, await ResourcesAsync("NS-QUA", "KHO-BAC"));
+        var second = await orders.CreateAsync(input);
+        Assert.Matches("^SO-20261207-[0-9A-F]{10}$", second.Header.OrderNo);
+        Assert.NotEqual(saved.Header.OrderNo, second.Header.OrderNo);
+        Assert.Equal(second.Header.Id, Assert.Single((await orders.GetListAsync(new() { Search = second.Header.OrderNo })).Items).Id);
+    }
+
+    private async Task<(decimal Stock, decimal Budget, decimal Allocation)> ResourcesAsync(
+        string budgetCode = "NS-TIEN", string warehouseCode = "KHO-NAM")
     {
         (decimal, decimal, decimal) snapshot = default;
         await WithUnitOfWorkAsync(async () =>
         {
             var product = await GetRequiredService<IRepository<Product, Guid>>().GetAsync(x => x.Code == "SP001");
-            var warehouse = await GetRequiredService<IRepository<Warehouse, Guid>>().GetAsync(x => x.Code == "KHO-NAM");
+            var warehouse = await GetRequiredService<IRepository<Warehouse, Guid>>().GetAsync(x => x.Code == warehouseCode);
             var stock = await GetRequiredService<IRepository<ProductWarehouse, Guid>>()
                 .GetAsync(x => x.ProductId == product.Id && x.WarehouseId == warehouse.Id);
-            var budget = await GetRequiredService<IRepository<PromotionBudget, Guid>>().GetAsync(x => x.Code == "NS-TIEN");
+            var budget = await GetRequiredService<IRepository<PromotionBudget, Guid>>().GetAsync(x => x.Code == budgetCode);
             var allocation = await GetRequiredService<IRepository<PromotionBudgetAllocation, Guid>>()
                 .GetAsync(x => x.PromotionBudgetId == budget.Id && x.CompanyId == warehouse.CompanyId);
             snapshot = (stock.QuantityOnHand, budget.RemainingBudget, allocation.UsedAmount);

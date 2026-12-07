@@ -47,7 +47,8 @@ public sealed record SalesOrderListItemDto(Guid Id, string OrderNo, DateOnly Ord
 
 public sealed record SalesOrderLineDto(Guid? Id, int Idx, Guid ProductId, string ProductCode, string ProductName,
     Guid UomId, string UomCode, decimal Quantity, decimal UnitPrice, decimal Amount, decimal Discount,
-    bool IsFreeItem, Guid? PromotionProgramId, Guid? WarehouseId = null, Guid? WarehouseLocationId = null);
+    bool IsFreeItem, Guid? PromotionProgramId, Guid? WarehouseId = null, Guid? WarehouseLocationId = null,
+    string? UomName = null);
 public sealed record SalesOrderDiscountDto(Guid Id, Guid PromotionProgramId, Guid PromotionBreakId, Guid? SalesOrderLineId,
     decimal DiscountAmount, Guid? FreeProductId, decimal? FreeQuantity, Guid? PromotionBudgetId, decimal BudgetCost, string Description);
 public sealed record SalesOrderLogDto(Guid Id, DateTime CreationTime, PromotionChangeType ChangeType,

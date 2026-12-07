@@ -151,6 +151,6 @@ public partial class PromotionSimulator
     private static string GiftLabel(PromotionSimulationDto result, PromotionGiftResultDto gift)
     {
         var line = result.Lines.FirstOrDefault(x => x.ProductId == gift.ProductId && x.UomId == gift.UomId);
-        return $"{Number(gift.Quantity)} {line?.UomCode ?? gift.UomId.ToString()} · {line?.ProductName ?? gift.ProductId.ToString()}";
+        return $"{Number(gift.Quantity)} {line?.UomName ?? line?.UomCode ?? gift.UomId.ToString()} · {line?.ProductName ?? gift.ProductId.ToString()}";
     }
 }

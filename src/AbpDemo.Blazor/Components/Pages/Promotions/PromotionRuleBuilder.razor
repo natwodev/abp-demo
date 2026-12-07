@@ -12,12 +12,12 @@
         <button class="btn btn-outline-primary btn-sm" type="button" data-test-id="btn-add-group"
                 @onclick="WrapRootAsync">@L["PromoUI:AddGroup"]</button>
     }
-    <PromotionRuleNode @key="Root" Editor="this" Node="Root" Path="$.root" Depth="1" />
+    <PromotionRuleNode @key="Root" Editor="this" Node="Root" Path="$.root" Depth="1" OpenPicker="OpenPickerAsync" />
 </fieldset>
 @if (PickerNode is { } node)
 {
-    <PromoPicker @key="node" Title="@L["PromoUI:PickValues"]" Rows="PickerRows"
-                 InitialSelection="@(PickerRows.Where(item => node.Values.Any(value => Matches(value, item))).Select(PromoPicker.Key).ToList())"
+    <PromoPicker @key="node" Title="@L["PromoUI:PickValues"]" Rows="@(PickerRows ?? [])" Loading="@(PickerRows is null)"
+                 InitialSelection="@(PickerRows?.Where(item => node.Values.Any(value => Matches(value, item))).Select(PromoPicker.Key).ToList() ?? [])"
                  Multiple="@(node.Operator != "MATCH")"
                  Hierarchical="@(Dimension(node)?.DimensionType == DimensionType.Hierarchy)"
                  Cancel="ClosePicker" Confirm="ApplySelectionAsync" />
@@ -37,7 +37,7 @@
     private readonly Dictionary<Guid, IReadOnlyList<PromotionLookupDto>> ProductUnits = [];
     private readonly Dictionary<string, IReadOnlyList<PromotionLookupDto>> DimensionRows = new(StringComparer.Ordinal);
     private EditablePromotionRule? PickerNode { get; set; }
-    private IReadOnlyList<PromotionLookupDto> PickerRows { get; set; } = [];
+    private IReadOnlyList<PromotionLookupDto>? PickerRows { get; set; }
     private EditablePromotionRule? LoadedRoot { get; set; }
 
     protected override Task OnParametersSetAsync()
@@ -93,11 +93,19 @@
             : label ?? value.Code ?? value.Id ?? "";
     }
 
-    internal Task OpenPickerAsync(EditablePromotionRule node) => RunAsync(async () =>
+    private Task OpenPickerAsync(EditablePromotionRule node) => RunAsync(async () =>
     {
-        PickerRows = node.Type == "MUST_HAVE" ? Products
-            : await LookupRowsAsync(node.Dimension!);
+        PickerRows = null;
         PickerNode = node;
+        try
+        {
+            PickerRows = node.Type == "MUST_HAVE" ? Products : await LookupRowsAsync(node.Dimension!);
+        }
+        catch
+        {
+            ClosePicker();
+            throw;
+        }
     });
 
     private void ClosePicker() => PickerNode = null;
@@ -140,19 +148,62 @@
             if (children.Count == 0)
                 return L["PromoUI:EmptyGroup"];
             var separator = L[node.Type == "ANY" ? "PromoUI:Or" : "PromoUI:And"].Value;
-            var text = $"({string.Join($" {separator} ", children)})";
+            var text = children.Count == 1 ? children[0] : $"({string.Join($" {separator} ", children)})";
             return node.Type == "NOT" ? L["PromoUI:Not", text] : text;
         }
 
-        var values = node.Values.Select(value => node.Type == "MUST_HAVE"
-            ? $"{ValueLabel(node, value)} × {value.Quantity} {value.UomCode}"
-            : ValueLabel(node, value));
-        var summary = node.Values.Count > 0 ? string.Join(", ", values) : L["PromoUI:ChooseValue"].Value;
+        var summary = DescribeValues(node);
         if (node.Type == "MUST_HAVE")
             return L["PromoUI:MustHaveSummary", summary];
         var name = node.Dimension is null ? L["Rule:PREDICATE"].Value : L["Dimension:" + node.Dimension].Value;
+        if (node.Dimension is "DATE_RANGE" or "TIME_OF_DAY")
+            return $"{name} {summary}";
+
         var operation = node.Operator is null ? "" : L["Operator:" + node.Operator].Value.ToLower(CultureInfo.CurrentCulture);
         var unit = node.UomCode is null ? "" : $" · {Units.FirstOrDefault(x => x.Code == node.UomCode)?.Name ?? node.UomCode}";
         return $"{name} {operation} {summary}{unit}";
+    }
+
+    private string DescribeValues(EditablePromotionRule node)
+    {
+        if (node.Dimension is "DATE_RANGE" or "TIME_OF_DAY")
+        {
+            var start = FormatRangeValue(node.Dimension, node.Values.ElementAtOrDefault(0)?.Code);
+            var end = FormatRangeValue(node.Dimension, node.Values.ElementAtOrDefault(1)?.Code);
+            return start is not null && end is not null
+                ? L[node.Operator == "NOT_IN" ? "PromoUI:OutsideRangeSummary" : "PromoUI:RangeSummary", start, end]
+                : L["PromoUI:Unselected"];
+        }
+
+        if (node.Values.Count == 0)
+            return L["PromoUI:Unselected"];
+
+        return string.Join(", ", node.Values.Select(value => node.Type == "MUST_HAVE"
+            ? $"{ValueLabel(node, value)} × {(value.Quantity is { } quantity ? Number(quantity) : L["PromoUI:Unselected"].Value)} {RequiredUnitName(value)}"
+            : ValueLabel(node, value)));
+    }
+
+    private string RequiredUnitName(RuleValue value)
+    {
+        if (string.Equals(value.UomCode, PromotionRules.BaseUom, StringComparison.OrdinalIgnoreCase))
+        {
+            var baseId = Products.FirstOrDefault(product => Matches(value, product))?.BaseUomId;
+            return Units.FirstOrDefault(unit => baseId.HasValue && unit.Id == baseId)?.Name ?? L["Uom:BASE"].Value;
+        }
+
+        return UnitsFor(value).FirstOrDefault(unit => string.Equals(unit.Code, value.UomCode, StringComparison.OrdinalIgnoreCase))?.Name
+            ?? value.UomCode ?? L["PromoUI:Unselected"].Value;
+    }
+
+    private static string? FormatRangeValue(string dimension, string? code)
+    {
+        if (dimension == "DATE_RANGE")
+            return DateOnly.TryParseExact(code, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)
+                ? date.ToString("d", CultureInfo.CurrentCulture)
+                : null;
+
+        return TimeOnly.TryParseExact(code, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var time)
+            ? time.ToString("HH:mm", CultureInfo.CurrentCulture)
+            : null;
     }
 }

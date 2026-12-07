@@ -122,7 +122,7 @@ public class PromotionAppService(PromotionManager manager, PromotionRuleValidato
     {
         var (_, issues) = validator.Validate(input.PromotionType, input.RuleTreeJson);
         return Task.FromResult(new PromotionRuleValidationDto(issues.Count == 0,
-            issues.Select(x => new PromotionRuleIssueDto(x.Path, x.Code, L[PromotionErrorCodes.Prefix + x.Code].Value.Replace("{Path}", x.Path, StringComparison.Ordinal))).ToList()));
+            issues.Select(x => new PromotionRuleIssueDto(x.Path, x.Code, L[PromotionErrorCodes.Prefix + x.Code])).ToList()));
     }
 
     public virtual async Task<IReadOnlyList<PromotionPresetDto>> GetPresetsAsync(PromotionType? type = null)

@@ -1,0 +1,23 @@
+@typeparam TValue
+
+<input class="form-control form-control-sm" type="number" @attributes="Attributes"
+       @bind:get="DisplayValue" @bind:set="ChangeAsync" />
+
+@code {
+    [Parameter] public TValue Value { get; set; } = default!;
+    [Parameter] public EventCallback<TValue> ValueChanged { get; set; }
+    [Parameter(CaptureUnmatchedValues = true)] public IReadOnlyDictionary<string, object>? Attributes { get; set; }
+
+    private string? DisplayValue => Value is decimal number
+        ? number.ToString("0.############################", CultureInfo.InvariantCulture)
+        : BindConverter.FormatValue(Value, CultureInfo.InvariantCulture)?.ToString();
+
+    private Task ChangeAsync(string? value)
+    {
+        if (string.IsNullOrEmpty(value))
+            return ValueChanged.InvokeAsync(default(TValue)!);
+        return BindConverter.TryConvertTo<TValue>(value, CultureInfo.InvariantCulture, out var parsed)
+            ? ValueChanged.InvokeAsync(parsed)
+            : Task.CompletedTask;
+    }
+}

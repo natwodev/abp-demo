@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Data;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Threading.Tasks;
 using AbpDemo.Catalog;
@@ -38,7 +39,7 @@ public class SalesOrderAppService(PromotionCatalog catalog, PromotionEngine engi
         var id = GuidGenerator.Create();
         var order = new SalesOrder(id)
         {
-            OrderNo = $"SO-{id:N}".ToUpperInvariant(),
+            OrderNo = await NewOrderNoAsync(input.OrderDate),
             CustomerId = context.Customer.Id, OrderDate = input.OrderDate, OrderTime = input.OrderTime,
             PromotionChannelId = input.PromotionChannelId, CompanyId = context.Customer.CompanyId,
             SalesPersonId = context.Customer.SalesPersonId, WarehouseLocationId = input.WarehouseLocationId,
@@ -59,8 +60,12 @@ public class SalesOrderAppService(PromotionCatalog catalog, PromotionEngine engi
         {
             foreach (var award in applied.Awards)
             {
-                // One row carries the award's money and budget cost. Gift rows carry the individual free items.
-                discounts.Add(NewDiscount(applied, award));
+                var charge = award.Charge;
+                if (award.Discount > 0)
+                {
+                    discounts.Add(NewDiscount(applied, award, charge));
+                    charge = null;
+                }
                 foreach (var gift in award.Gifts)
                 {
                     var line = new SalesOrderLine(GuidGenerator.Create())
@@ -71,13 +76,8 @@ public class SalesOrderAppService(PromotionCatalog catalog, PromotionEngine engi
                         WarehouseLocationId = gift.WarehouseLocationId
                     };
                     lines.Add(line);
-                    var discount = NewDiscount(applied, award);
-                    discount.SalesOrderLineId = line.Id;
-                    discount.DiscountAmount = 0;
-                    discount.BudgetCost = 0;
-                    discount.FreeProductId = gift.ProductId;
-                    discount.FreeQuantity = gift.Quantity;
-                    discounts.Add(discount);
+                    discounts.Add(NewDiscount(applied, award, charge, line));
+                    charge = null;
                 }
             }
         }
@@ -102,13 +102,27 @@ public class SalesOrderAppService(PromotionCatalog catalog, PromotionEngine engi
         await operation.CompleteAsync();
         return detail;
 
-        SalesOrderDiscount NewDiscount(EngineApplied applied, EngineAward award) => new(GuidGenerator.Create())
+        SalesOrderDiscount NewDiscount(EngineApplied applied, EngineAward award, EngineCharge? charge,
+            SalesOrderLine? giftLine = null) => new(GuidGenerator.Create())
         {
             SalesOrderId = id, PromotionProgramId = applied.ProgramId, PromotionBreakId = award.BreakId,
-            SalesOrderLineId = award.LineIdx is { } lineIdx ? regularLineIds[lineIdx] : null,
-            DiscountAmount = award.Discount, PromotionBudgetId = award.Charge?.BudgetId,
-            BudgetCost = award.Charge?.Cost ?? 0, Description = award.BreakDescription
+            SalesOrderLineId = giftLine?.Id ?? (award.LineIdx is { } lineIdx ? regularLineIds[lineIdx] : null),
+            DiscountAmount = giftLine is null ? award.Discount : 0,
+            FreeProductId = giftLine?.ProductId, FreeQuantity = giftLine?.Quantity,
+            PromotionBudgetId = charge?.BudgetId, BudgetCost = charge?.Cost ?? 0, Description = award.BreakDescription
         };
+    }
+
+    private async Task<string> NewOrderNoAsync(DateOnly date)
+    {
+        var repository = Repository<SalesOrder>();
+        string number;
+        do
+        {
+            number = FormattableString.Invariant($"SO-{date:yyyyMMdd}-{RandomNumberGenerator.GetHexString(10)}");
+        } while (await repository.AnyAsync(x => x.OrderNo == number));
+
+        return number;
     }
 
     [Authorize(AbpDemoPermissions.SalesOrders.Default)]
@@ -284,15 +298,33 @@ public class SalesOrderAppService(PromotionCatalog catalog, PromotionEngine engi
                 lines.Add(new(Guid.Empty) { Idx = lines.Count + 1, ProductId = gift.ProductId, UomId = gift.UomId,
                     Quantity = gift.Quantity, IsFreeItem = true, PromotionProgramId = applied.ProgramId,
                     WarehouseId = gift.WarehouseId, WarehouseLocationId = gift.WarehouseLocationId });
-        return new(result.SubTotal, result.DiscountTotal, result.NetTotal, await MapLinesAsync(lines),
+        var mappedLines = await MapLinesAsync(lines);
+        var giftLines = mappedLines.Where(line => line.IsFreeItem).ToLookup(line => (line.ProductId, line.UomId));
+        return new(result.SubTotal, result.DiscountTotal, result.NetTotal, mappedLines,
             result.Applied.Select(x => new PromotionAppliedDto(x.ProgramId, x.Code, x.Description,
-                L["Promotion:Applied", x.Description, x.Awards.Sum(a => a.Times), x.Awards.Sum(a => a.Discount)], x.Awards.Select(a => new PromotionAwardDto(a.BreakId, a.BreakDescription,
+                DescribeApplied(x, giftLines), x.Awards.Select(a => new PromotionAwardDto(a.BreakId, a.BreakDescription,
                     a.LineIdx, a.Times, a.Discount, a.Gifts.Select(g => new PromotionGiftResultDto(g.ProductId,
                         g.UomId, g.Quantity, g.WarehouseId, g.WarehouseLocationId)).ToList())).ToList())).ToList(),
             result.Rejected.Select(x => new PromotionRejectedDto(x.ProgramId, x.Code, x.Description, x.Reason,
                 L["Reason:" + x.Reason])).ToList(),
             result.Warnings.Select(x => new PromotionWarningDto(x.Reason, x.ProgramCode, x.ProductId,
                 L["Reason:" + x.Reason])).ToList());
+    }
+
+    private string DescribeApplied(EngineApplied applied, ILookup<(Guid ProductId, Guid UomId), SalesOrderLineDto> giftLines)
+    {
+        var times = applied.Awards.Sum(award => award.Times);
+        var discount = applied.Awards.Sum(award => award.Discount);
+        if (discount > 0)
+            return L["Promotion:Applied", applied.Description, times, discount];
+
+        var gifts = applied.Awards.SelectMany(award => award.Gifts).GroupBy(gift => (gift.ProductId, gift.UomId));
+        var descriptions = gifts.Select(group =>
+        {
+            var line = giftLines[group.Key].First();
+            return L["Promotion:GiftItem", group.Sum(gift => gift.Quantity), line.UomName ?? line.UomCode, line.ProductName].Value;
+        });
+        return L["Promotion:AppliedGifts", applied.Description, times, string.Join(", ", descriptions)];
     }
 
     private async Task<IReadOnlyList<SalesOrderLineDto>> MapLinesAsync(IReadOnlyList<SalesOrderLine> lines)
@@ -304,7 +336,7 @@ public class SalesOrderAppService(PromotionCatalog catalog, PromotionEngine engi
         return lines.OrderBy(x => x.Idx).Select(x => new SalesOrderLineDto(x.Id == Guid.Empty ? null : x.Id, x.Idx,
             x.ProductId, products[x.ProductId].Code, products[x.ProductId].Name, x.UomId, units[x.UomId].Code,
             x.Quantity, x.UnitPrice, x.Amount, x.DiscountAmount, x.IsFreeItem, x.PromotionProgramId,
-            x.WarehouseId, x.WarehouseLocationId)).ToList();
+            x.WarehouseId, x.WarehouseLocationId, units[x.UomId].Name)).ToList();
     }
 
     private static SalesOrderListItemDto Header(SalesOrder x, string name) =>

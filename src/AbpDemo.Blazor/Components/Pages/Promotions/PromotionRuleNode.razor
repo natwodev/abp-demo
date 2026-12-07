@@ -23,7 +23,7 @@
             {
                 var child = Node.Children[index];
                 <PromotionRuleNode @key="child" Editor="Editor" Node="child" Path="@($"{Path}.children[{index}]")"
-                                   Depth="@(Depth + 1)" Remove="@(() => RemoveChildAsync(child))" />
+                                   Depth="@(Depth + 1)" Remove="@(() => RemoveChildAsync(child))" OpenPicker="OpenPicker" />
             }
         </div>
     }
@@ -33,11 +33,12 @@
             @if (Node.Type == "PREDICATE")
             {
                 <label>@L["PromoUI:Dimension"]
-                    <select class="form-select form-select-sm" value="@Node.Dimension" @onchange="ChangeDimensionAsync">
+                    <select @key="(Editor.Dimension(Node) is not null)" class="form-select form-select-sm"
+                            value="@Node.Dimension" @onchange="ChangeDimensionAsync">
                         <option value="">@L["PromoUI:ChooseValue"]</option>
                         @foreach (var dimension in Editor.Dimensions.Where(x => Editor.EnabledDimensions.Contains(x.Code) || x.Code == Node.Dimension))
                         {
-                            <option value="@dimension.Code">@dimension.Name</option>
+                            <option @key="dimension.Code" value="@dimension.Code">@dimension.Name</option>
                         }
                         @if (Node.Dimension is { } code && Editor.Dimension(Node) is null)
                         {
@@ -46,7 +47,7 @@
                     </select>
                 </label>
                 <label>@L["PromoUI:Operator"]
-                    <select class="form-select form-select-sm" disabled="@(Editor.Dimension(Node) is null)"
+                    <select @key="Editor.Dimension(Node)?.Code" class="form-select form-select-sm" disabled="@(Editor.Dimension(Node) is null)"
                             @bind="Node.Operator" @bind:after="OperatorChangedAsync">
                         @foreach (var option in Editor.Dimension(Node)?.Operators ?? [])
                         {
@@ -57,8 +58,9 @@
                 @if (PromotionRules.IsProductDimension(Node.Dimension))
                 {
                     <label>@L["PromoUI:Unit"]
-                        <select class="form-select form-select-sm" @bind="Node.UomCode" @bind:after="Changed">
-                            @foreach (var unit in Editor.Units) { <option value="@unit.Code">@unit.Name</option> }
+                        <select @key="Editor.Units.Any(unit => unit.Code == Node.UomCode)" class="form-select form-select-sm"
+                                @bind="Node.UomCode" @bind:after="Changed">
+                            @foreach (var unit in Editor.Units) { <option @key="unit.Code" value="@unit.Code">@unit.Name</option> }
                         </select>
                     </label>
                 }
@@ -99,7 +101,7 @@
                 {
                     <button class="btn btn-outline-primary btn-sm" type="button" data-test-id="btn-pick-values"
                             disabled="@(Node.Type == "PREDICATE" && Editor.Dimension(Node) is null)"
-                            @onclick="() => Editor.OpenPickerAsync(Node)">@L["PromoUI:PickValues"]</button>
+                            @onclick="() => OpenPicker.InvokeAsync(Node)">@L["PromoUI:PickValues"]</button>
                 }
             </div>
             @if (Node.Type == "MUST_HAVE")
@@ -108,17 +110,18 @@
                 {
                     var index = i;
                     var value = Node.Values[index];
+                    var units = Editor.UnitsFor(value);
                     <div class="promo-required-product">
                         <strong>@Editor.ValueLabel(Node, value)</strong>
                         <label>@L["PromoUI:Unit"]
-                            <select class="form-select form-select-sm" value="@value.UomCode"
-                                    @onchange="args => ReplaceValueAsync(index, value with { UomCode = args.Value?.ToString() })">
-                                @foreach (var unit in Editor.UnitsFor(value)) { <option value="@unit.Code">@unit.Name</option> }
+                            <select @key="units.Any(unit => unit.Code == value.UomCode)" class="form-select form-select-sm"
+                                    @bind:get="value.UomCode" @bind:set="code => ReplaceValueAsync(index, value with { UomCode = code })">
+                                @foreach (var unit in units) { <option @key="unit.Code" value="@unit.Code">@unit.Name</option> }
                             </select>
                         </label>
                         <label>@L["PromoUI:Quantity"]
-                            <input class="form-control form-control-sm" type="number" min="0.0001" step="0.0001"
-                                   @bind:get="value.Quantity" @bind:set="amount => ReplaceValueAsync(index, value with { Quantity = amount })" />
+                            <PromoNumberInput TValue="decimal?" min="0.0001" step="0.0001"
+                                              @bind-Value:get="value.Quantity" @bind-Value:set="amount => ReplaceValueAsync(index, value with { Quantity = amount })" />
                         </label>
                     </div>
                 }
@@ -138,6 +141,7 @@
     [Parameter, EditorRequired] public string Path { get; set; } = "";
     [Parameter] public int Depth { get; set; }
     [Parameter] public EventCallback Remove { get; set; }
+    [Parameter] public EventCallback<EditablePromotionRule> OpenPicker { get; set; }
 
     private bool CanAdd => Depth < 10 && Node.CanAdd;
     private string RangeInputType => Node.Dimension == "DATE_RANGE" ? "date" : "time";

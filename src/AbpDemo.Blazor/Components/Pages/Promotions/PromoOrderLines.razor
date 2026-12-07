@@ -15,7 +15,7 @@
                 <td>@line.ProductCode · @line.ProductName
                     @if (line.IsFreeItem) { <span class="promo-status promo-status-Completed">@L["PromoUI:FreeItem"]</span> }
                 </td>
-                <td>@line.UomCode</td><td>@Number(line.Quantity)</td>
+                <td>@(line.UomName ?? line.UomCode)</td><td>@Number(line.Quantity)</td>
                 <td>@Money(line.UnitPrice)</td><td>@Money(line.Amount)</td><td>@Money(line.Discount)</td>
             </tr>
         }

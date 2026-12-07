@@ -31,6 +31,16 @@ public class AbpDemoMenuContributor : IMenuContributor
                 order: 1
             )
         );
+
+        context.Menu.AddItem(new ApplicationMenuItem(AbpDemoMenus.Promotions, l["Menu:Promotions"],
+                icon: "fas fa-tags", order: 2)
+            .AddItem(new ApplicationMenuItem(AbpDemoMenus.PromotionPrograms, l["Menu:PromotionPrograms"],
+                "/promotions", order: 1).RequirePermissions(AbpDemoPermissions.Promotions.Default))
+            .AddItem(new ApplicationMenuItem(AbpDemoMenus.PromotionSimulator, l["Menu:PromotionSimulator"],
+                "/promotion-simulator", order: 2).RequirePermissions(AbpDemoPermissions.Promotions.Default, AbpDemoPermissions.Promotions.Simulate))
+            .AddItem(new ApplicationMenuItem(AbpDemoMenus.SalesOrders, l["Menu:SalesOrders"],
+                "/sales-orders", order: 3).RequirePermissions(AbpDemoPermissions.SalesOrders.Default)));
+
         //Administration
         var administration = context.Menu.GetAdministration();
         administration.Order = 6;

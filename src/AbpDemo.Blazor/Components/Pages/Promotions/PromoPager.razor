@@ -1,0 +1,17 @@
+@inherits AbpDemoComponentBase
+
+<nav class="promo-pager" aria-label="@L["PromoUI:Pagination"]">
+    <span>@L["PromoUI:PageSummary", Total == 0 ? 0 : Skip + 1, Math.Min(Skip + Size, Total), Total]</span>
+    <Button Size="Blazorise.Size.Small" Color="Color.Secondary" Outline Disabled="@(Disabled || Skip <= 0)"
+            Clicked="@(() => Go.InvokeAsync(Math.Max(0, Skip - Size)))">@L["PromoUI:Previous"]</Button>
+    <Button Size="Blazorise.Size.Small" Color="Color.Secondary" Outline Disabled="@(Disabled || Skip + Size >= Total)"
+            Clicked="@(() => Go.InvokeAsync(Skip + Size))">@L["PromoUI:Next"]</Button>
+</nav>
+
+@code {
+    [Parameter] public int Skip { get; set; }
+    [Parameter] public int Size { get; set; }
+    [Parameter] public long Total { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public EventCallback<int> Go { get; set; }
+}

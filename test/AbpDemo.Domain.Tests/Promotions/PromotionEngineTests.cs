@@ -54,6 +54,27 @@ public class PromotionEngineTests
         Assert.Equal(0, result.NetTotal);
     }
 
+    [Theory]
+    [InlineData(PromotionType.L, 22)]
+    [InlineData(PromotionType.G, 22)]
+    [InlineData(PromotionType.D, 42)]
+    public void Quantity_tier_percentage_uses_eligible_amount_after_basis_deductions(PromotionType type, int discount)
+    {
+        var order = Order(12) with
+        {
+            Lines = [new(1, Product, UnitId, 12, 10), new(2, Other, UnitId, 10, 10)]
+        };
+        var prior = Offer(PromoBy.A, rule: Pred("PRODUCT", "SP001", "BASE"), tiers: [(1, 10, 0, 0)]);
+        prior.Program.PromoPriorityOrder = 1;
+        prior.Program.DeductDiscountedAmountOfQuantity = true;
+        var rule = type == PromotionType.D ? null : Pred("PRODUCT", "SP001", "BASE");
+        var percent = Offer(PromoBy.P, BreakBy.Q, type, rule, [(1, 10, 0, 0), (12, 20, 0, 0)]);
+
+        var award = Assert.Single(Calculate(order, [percent, prior]).Applied.Single(x => x.ProgramId == percent.Program.Id).Awards);
+        Assert.Equal(percent.Breaks[1].Id, award.BreakId);
+        Assert.Equal(discount, award.Discount);
+    }
+
     [Fact]
     public void Amount_uses_one_tier_and_never_multiplies_the_discount()
     {
@@ -85,6 +106,28 @@ public class PromotionEngineTests
             Values: [new(Code: "SP001"), new(Code: "SP002")]);
         var promotion = Offer(PromoBy.Q, BreakBy.Q, PromotionType.G, condition, [(1, 0, 1, 0)]);
         Assert.Equal(2, Assert.Single(Assert.Single(Calculate(order, [promotion]).Applied).Awards).Times);
+    }
+
+    [Fact]
+    public void Document_quantity_uses_the_first_product_unit_for_every_line()
+    {
+        var outsideGroup = Product with { Id = Guid.NewGuid(), Code = "SP003" };
+        var member = Product with
+        {
+            Attributes = new Dictionary<string, IReadOnlyList<DimensionValue>>
+            {
+                ["PRODUCT_GROUP"] = [new(Guid.NewGuid(), "TET")]
+            }
+        };
+        var order = Order(24) with
+        {
+            Lines = [new(1, member, UnitId, 24, 10), new(2, outsideGroup, UnitId, 48, 10), new(3, Other, UnitId, 500, 10)]
+        };
+        var promotion = Offer(PromoBy.P, BreakBy.Q, PromotionType.D, Pred("PRODUCT_GROUP", "TET", "THUNG"),
+            [(3, 10, 0, 0), (4, 20, 0, 0)]);
+        var award = Assert.Single(Assert.Single(Calculate(order, [promotion]).Applied).Awards);
+        Assert.Equal(promotion.Breaks[0].Id, award.BreakId);
+        Assert.Equal(572, award.Discount);
     }
 
     [Fact]
@@ -145,6 +188,27 @@ public class PromotionEngineTests
         var result = Calculate(Order(10), [early, gift]);
         Assert.Equal(gift.Program.Id, Assert.Single(result.Applied).ProgramId);
         Assert.Equal(reason, Assert.Single(result.Rejected).Reason);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Group_uses_next_offer_after_the_highest_ranked_fails_checkout(bool bestDeal)
+    {
+        var first = Offer(PromoBy.A, tiers: [(1, 60, 0, 0)]);
+        var fallback = Offer(PromoBy.A, type: PromotionType.G, tiers: [(1, 30, 0, 0)]);
+        var winner = Offer(PromoBy.A, type: PromotionType.D, tiers: [(1, 50, 0, 0)]);
+        if (bestDeal)
+            fallback.Program.SelectionMode = winner.Program.SelectionMode = SelectionMode.BestDeal;
+        else
+            fallback.Program.ExclusivityGroupCode = winner.Program.ExclusivityGroupCode = "TET";
+
+        var result = Calculate(Order(10), [fallback, winner, first]);
+        Assert.Equal(new[] { first.Program.Id, fallback.Program.Id }, result.Applied.Select(x => x.ProgramId));
+        var rejection = Assert.Single(result.Rejected);
+        Assert.Equal(winner.Program.Id, rejection.ProgramId);
+        Assert.Equal(PromotionReason.DiscountExceedsAmount, rejection.Reason);
+        Assert.Equal(10, result.NetTotal);
     }
 
     [Fact]

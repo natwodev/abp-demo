@@ -1,0 +1,14 @@
+@inherits PromotionUiComponent
+
+<dl class="promo-totals" data-test-id="@TestId">
+    <div><dt>@L["PromoUI:Subtotal"]</dt><dd>@Money(Subtotal)</dd></div>
+    <div><dt>@L["PromoUI:Discount"]</dt><dd>@Money(Discount)</dd></div>
+    <div><dt>@L["PromoUI:NetTotal"]</dt><dd>@Money(Net)</dd></div>
+</dl>
+
+@code {
+    [Parameter] public decimal Subtotal { get; set; }
+    [Parameter] public decimal Discount { get; set; }
+    [Parameter] public decimal Net { get; set; }
+    [Parameter] public string? TestId { get; set; }
+}

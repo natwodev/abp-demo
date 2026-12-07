@@ -1,0 +1,26 @@
+@inherits AbpDemoComponentBase
+
+<select class="form-select form-select-sm" aria-label="@Label" value="@Value" @onchange="Change"
+        disabled="@Disabled" data-test-id="@TestId">
+    <option value="">@L[Placeholder]</option>
+    @foreach (var item in Items)
+    {
+        <option value="@item.Id">@item.Code · @item.Name</option>
+    }
+    @if (Value is { } current && current != Guid.Empty && Items.All(x => x.Id != current))
+    {
+        <option value="@current">@L["PromoUI:Unavailable"] · @current</option>
+    }
+</select>
+
+@code {
+    [Parameter] public IReadOnlyList<PromotionLookupDto> Items { get; set; } = [];
+    [Parameter] public Guid? Value { get; set; }
+    [Parameter] public EventCallback<Guid?> ValueChanged { get; set; }
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter] public string Placeholder { get; set; } = "PromoUI:ChooseValue";
+    [Parameter] public string? TestId { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+    private Task Change(ChangeEventArgs args) =>
+        ValueChanged.InvokeAsync(Guid.TryParse(args.Value?.ToString(), out var id) ? id : null);
+}

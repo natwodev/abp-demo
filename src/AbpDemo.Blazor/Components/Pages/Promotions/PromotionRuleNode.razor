@@ -1,0 +1,203 @@
+@inherits AbpDemoComponentBase
+
+<div class="promo-rule-node @(Node.IsGroup ? "promo-rule-group" : "promo-rule-leaf")" data-test-id="rule-node">
+    @if (Node.IsGroup)
+    {
+        <div class="promo-actions promo-rule-controls">
+            <select class="form-select form-select-sm" aria-label="@L["PromoUI:GroupType"]" @bind="Node.Type" @bind:after="Changed">
+                @foreach (var type in GroupTypes) { <option value="@type">@L["Rule:" + type]</option> }
+            </select>
+            @if (!Editor.ReadOnly)
+            {
+                <button class="btn btn-outline-primary btn-sm" type="button" data-test-id="btn-add-condition"
+                        disabled="@(!CanAdd)" @onclick="AddConditionAsync">@L["PromoUI:AddCondition"]</button>
+                <button class="btn btn-outline-primary btn-sm" type="button" data-test-id="btn-add-group"
+                        disabled="@(!CanAdd)" @onclick="() => AddAsync(new())">@L["PromoUI:AddGroup"]</button>
+                <button class="btn btn-outline-primary btn-sm" type="button" data-test-id="btn-add-must-have"
+                        disabled="@(!CanAdd)" @onclick='() => AddAsync(new() { Type = "MUST_HAVE" })'>@L["PromoUI:AddMustHave"]</button>
+            }
+            @RemoveButton
+        </div>
+        <div class="promo-rule-children">
+            @for (var index = 0; index < Node.Children.Count; index++)
+            {
+                var child = Node.Children[index];
+                <PromotionRuleNode @key="child" Editor="Editor" Node="child" Path="@($"{Path}.children[{index}]")"
+                                   Depth="@(Depth + 1)" Remove="@(() => RemoveChildAsync(child))" />
+            }
+        </div>
+    }
+    else
+    {
+        <div class="promo-rule-fields">
+            @if (Node.Type == "PREDICATE")
+            {
+                <label>@L["PromoUI:Dimension"]
+                    <select class="form-select form-select-sm" value="@Node.Dimension" @onchange="ChangeDimensionAsync">
+                        <option value="">@L["PromoUI:ChooseValue"]</option>
+                        @foreach (var dimension in Editor.Dimensions.Where(x => Editor.EnabledDimensions.Contains(x.Code) || x.Code == Node.Dimension))
+                        {
+                            <option value="@dimension.Code">@dimension.Name</option>
+                        }
+                        @if (Node.Dimension is { } code && Editor.Dimension(Node) is null)
+                        {
+                            <option value="@(code)">@L["Dimension:" + code]</option>
+                        }
+                    </select>
+                </label>
+                <label>@L["PromoUI:Operator"]
+                    <select class="form-select form-select-sm" disabled="@(Editor.Dimension(Node) is null)"
+                            @bind="Node.Operator" @bind:after="OperatorChangedAsync">
+                        @foreach (var option in Editor.Dimension(Node)?.Operators ?? [])
+                        {
+                            <option value="@option">@L["Operator:" + option]</option>
+                        }
+                    </select>
+                </label>
+                @if (PromotionRules.IsProductDimension(Node.Dimension))
+                {
+                    <label>@L["PromoUI:Unit"]
+                        <select class="form-select form-select-sm" @bind="Node.UomCode" @bind:after="Changed">
+                            @foreach (var unit in Editor.Units) { <option value="@unit.Code">@unit.Name</option> }
+                        </select>
+                    </label>
+                }
+            }
+            else
+            {
+                <strong>@L["Rule:MUST_HAVE"]</strong>
+            }
+            @RemoveButton
+        </div>
+        @if (Node.Dimension is "DATE_RANGE" or "TIME_OF_DAY")
+        {
+            <div class="promo-actions promo-rule-values">
+                <label>@L["PromoUI:RangeStart"]
+                    <input class="form-control form-control-sm" type="@RangeInputType" value="@Node.Values.ElementAtOrDefault(0)?.Code"
+                           @onchange="args => SetRangeAsync(0, args.Value?.ToString())" />
+                </label>
+                <label>@L["PromoUI:RangeEnd"]
+                    <input class="form-control form-control-sm" type="@RangeInputType" value="@Node.Values.ElementAtOrDefault(1)?.Code"
+                           @onchange="args => SetRangeAsync(1, args.Value?.ToString())" />
+                </label>
+            </div>
+        }
+        else
+        {
+            <div class="promo-actions promo-rule-values">
+                @foreach (var value in Node.Values)
+                {
+                    <span class="promo-chip promo-value-tag">
+                        @Editor.ValueLabel(Node, value)
+                        @if (!Editor.ReadOnly)
+                        {
+                            <button class="promo-tag-remove" type="button" aria-label="@L["PromoUI:Remove"]" @onclick="() => RemoveValueAsync(value)">×</button>
+                        }
+                    </span>
+                }
+                @if (!Editor.ReadOnly)
+                {
+                    <button class="btn btn-outline-primary btn-sm" type="button" data-test-id="btn-pick-values"
+                            disabled="@(Node.Type == "PREDICATE" && Editor.Dimension(Node) is null)"
+                            @onclick="() => Editor.OpenPickerAsync(Node)">@L["PromoUI:PickValues"]</button>
+                }
+            </div>
+            @if (Node.Type == "MUST_HAVE")
+            {
+                @for (var i = 0; i < Node.Values.Count; i++)
+                {
+                    var index = i;
+                    var value = Node.Values[index];
+                    <div class="promo-required-product">
+                        <strong>@Editor.ValueLabel(Node, value)</strong>
+                        <label>@L["PromoUI:Unit"]
+                            <select class="form-select form-select-sm" value="@value.UomCode"
+                                    @onchange="args => ReplaceValueAsync(index, value with { UomCode = args.Value?.ToString() })">
+                                @foreach (var unit in Editor.UnitsFor(value)) { <option value="@unit.Code">@unit.Name</option> }
+                            </select>
+                        </label>
+                        <label>@L["PromoUI:Quantity"]
+                            <input class="form-control form-control-sm" type="number" min="0.0001" step="0.0001"
+                                   @bind:get="value.Quantity" @bind:set="amount => ReplaceValueAsync(index, value with { Quantity = amount })" />
+                        </label>
+                    </div>
+                }
+            }
+        }
+    }
+    @foreach (var issue in Editor.Issues.Where(x => x.Path == Path))
+    {
+        <p class="promo-field-error" role="alert">@issue.Message</p>
+    }
+</div>
+
+@code {
+    private static readonly string[] GroupTypes = ["ALL", "ANY", "NOT"];
+    [Parameter, EditorRequired] public PromotionRuleBuilder Editor { get; set; } = default!;
+    [Parameter, EditorRequired] public EditablePromotionRule Node { get; set; } = default!;
+    [Parameter, EditorRequired] public string Path { get; set; } = "";
+    [Parameter] public int Depth { get; set; }
+    [Parameter] public EventCallback Remove { get; set; }
+
+    private bool CanAdd => Depth < 10 && Node.CanAdd;
+    private string RangeInputType => Node.Dimension == "DATE_RANGE" ? "date" : "time";
+    private RenderFragment RemoveButton => @<text>
+        @if (Remove.HasDelegate && !Editor.ReadOnly)
+        {
+            <button class="btn btn-outline-danger btn-sm" type="button" @onclick="() => Remove.InvokeAsync()">@L["PromoUI:Remove"]</button>
+        }
+    </text>;
+
+    private Task Changed() => Editor.Changed.InvokeAsync();
+    private Task AddConditionAsync() => AddAsync(EditablePromotionRule.Predicate(
+        Editor.Dimensions.FirstOrDefault(x => Editor.EnabledDimensions.Contains(x.Code))));
+
+    private Task AddAsync(EditablePromotionRule child)
+    {
+        Node.Children.Add(child);
+        return Changed();
+    }
+
+    private Task RemoveChildAsync(EditablePromotionRule child)
+    {
+        Node.Children.Remove(child);
+        return Changed();
+    }
+
+    private Task ChangeDimensionAsync(ChangeEventArgs args)
+    {
+        var dimension = Editor.Dimensions.FirstOrDefault(x => x.Code == args.Value?.ToString());
+        var updated = EditablePromotionRule.Predicate(dimension);
+        Node.Dimension = updated.Dimension;
+        Node.Operator = updated.Operator;
+        Node.UomCode = updated.UomCode;
+        Node.Values.Clear();
+        return Changed();
+    }
+
+    private Task OperatorChangedAsync()
+    {
+        if (Node.Operator == "MATCH" && Node.Values.Count > 1)
+            Node.Values.RemoveRange(1, Node.Values.Count - 1);
+        return Changed();
+    }
+
+    private Task SetRangeAsync(int index, string? value)
+    {
+        while (Node.Values.Count < 2)
+            Node.Values.Add(new RuleValue());
+        return ReplaceValueAsync(index, new RuleValue(Code: value));
+    }
+
+    private Task RemoveValueAsync(RuleValue value)
+    {
+        Node.Values.Remove(value);
+        return Changed();
+    }
+
+    private Task ReplaceValueAsync(int index, RuleValue value)
+    {
+        Node.Values[index] = value;
+        return Changed();
+    }
+}

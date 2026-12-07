@@ -20,26 +20,40 @@ public class PromotionEngine(PromotionRuleValidator validator, PromotionRuleEval
             .ThenBy(x => x.Program.PromoPriorityOrder)
             .ThenBy(x => x.Program.CreationTime).ThenBy(x => x.Program.Code, StringComparer.Ordinal).ToList();
 
-        var estimates = ordered.Where(x => x.Program.SelectionMode == SelectionMode.BestDeal ||
+        var ranked = ordered.Where(x => x.Program.SelectionMode == SelectionMode.BestDeal ||
             !string.IsNullOrWhiteSpace(x.Program.ExclusivityGroupCode))
-            .ToDictionary(x => x.Program.Id, x => QuoteSafely(x, state, order, resources));
-        Guid? Winner(IEnumerable<EngineOffer> group) => group
-            .Where(x => estimates[x.Program.Id].Reason is null)
-            .OrderByDescending(x => Benefit(estimates[x.Program.Id], resources))
-            .FirstOrDefault()?.Program.Id;
+            .Select(x => (x.Program, Quote: QuoteSafely(x, state, order, resources)))
+            .Where(x => x.Quote.Reason is null)
+            .OrderByDescending(x => Benefit(x.Quote, resources)).Select(x => x.Program).ToList();
+        var bestDeal = new SelectionGroup(PromotionReason.NotBestDeal,
+            ranked.Where(x => x.SelectionMode == SelectionMode.BestDeal).Select(x => x.Id).ToList());
+        var exclusive = ordered.Select(x => x.Program).Where(x => !string.IsNullOrWhiteSpace(x.ExclusivityGroupCode))
+            .Select(x => x.ExclusivityGroupCode!).Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(code => code, code => new SelectionGroup(PromotionReason.ExclusivityGroup,
+                ranked.Where(x => string.Equals(x.ExclusivityGroupCode, code, StringComparison.OrdinalIgnoreCase))
+                    .Select(x => x.Id).ToList()), StringComparer.OrdinalIgnoreCase);
 
-        var bestDeal = Winner(ordered.Where(x => x.Program.SelectionMode == SelectionMode.BestDeal));
-        var exclusive = ordered.Where(x => !string.IsNullOrWhiteSpace(x.Program.ExclusivityGroupCode))
-            .GroupBy(x => x.Program.ExclusivityGroupCode!, StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(x => x.Key, x => Winner(x), StringComparer.OrdinalIgnoreCase);
+        IEnumerable<SelectionGroup> Groups(PromotionProgram program)
+        {
+            if (program.SelectionMode == SelectionMode.BestDeal)
+                yield return bestDeal;
+            if (!string.IsNullOrWhiteSpace(program.ExclusivityGroupCode))
+                yield return exclusive[program.ExclusivityGroupCode];
+        }
 
         var applied = new List<EngineApplied>();
         var accepted = new List<EngineOffer>();
-        var rejected = new List<EngineRejected>();
+        var processed = new HashSet<Guid>();
+        var rejected = new Dictionary<Guid, EngineRejected>();
         var warnings = new List<EngineWarning>();
-        foreach (var offer in ordered)
+        int? firstDeferred = null;
+        for (var index = 0; index < ordered.Count; index++)
         {
+            var offer = ordered[index];
             var program = offer.Program;
+            if (processed.Contains(program.Id))
+                continue;
+            var groups = Groups(program).ToList();
             var reason = Gate(program, order);
             if (reason is null && accepted.Any(x => x.Exclusions.Contains(program.Id) ||
                 offer.Exclusions.Contains(x.Program.Id)))
@@ -48,33 +62,49 @@ public class PromotionEngine(PromotionRuleValidator validator, PromotionRuleEval
                 (x.Program.ApplyOnlyThisPromo || program.ApplyOnlyThisPromo)))
                 reason = PromotionReason.ExclusivityConflict;
 
-            if (reason is null && estimates.TryGetValue(program.Id, out var estimate) && estimate.Reason is null)
+            var groupWithWinner = groups.FirstOrDefault(x => x.HasWinner);
+            if (reason is null && groupWithWinner is null && groups.Any(x => x.IsWaiting(program.Id, processed)))
             {
-                if (program.SelectionMode == SelectionMode.BestDeal && bestDeal != program.Id)
-                    reason = PromotionReason.NotBestDeal;
-                else if (!string.IsNullOrWhiteSpace(program.ExclusivityGroupCode) &&
-                    exclusive[program.ExclusivityGroupCode] != program.Id)
-                    reason = PromotionReason.ExclusivityGroup;
+                firstDeferred ??= index;
+                continue;
             }
 
             if (reason is null)
             {
-                var quote = QuoteSafely(offer, state, order, resources);
-                warnings.AddRange(quote.Warnings);
-                reason = quote.Reason;
-                if (reason is null)
+                if (groupWithWinner is not null && groupWithWinner.Candidates.Contains(program.Id))
                 {
-                    state = quote.State!;
-                    accepted.Add(offer);
-                    applied.Add(new(program.Id, program.Code, program.Description, quote.Awards));
+                    reason = groupWithWinner.Reason;
+                }
+                else
+                {
+                    var quote = QuoteSafely(offer, state, order, resources);
+                    warnings.AddRange(quote.Warnings);
+                    reason = quote.Reason ?? groupWithWinner?.Reason;
+                    if (reason is null)
+                    {
+                        state = quote.State!;
+                        accepted.Add(offer);
+                        applied.Add(new(program.Id, program.Code, program.Description, quote.Awards));
+                        foreach (var group in groups)
+                            group.HasWinner = true;
+                    }
                 }
             }
+            processed.Add(program.Id);
             if (reason is { } rejection)
-                rejected.Add(new(program.Id, program.Code, program.Description, rejection));
+                rejected.Add(program.Id, new(program.Id, program.Code, program.Description, rejection));
+
+            // A resolved candidate can release an earlier offer in either of its groups.
+            if (groups.Count > 0 && firstDeferred is { } deferred)
+            {
+                index = deferred - 1;
+                firstDeferred = null;
+            }
         }
         var subtotal = order.Lines.Sum(x => x.Amount);
         var discount = state.Discounts.Values.Sum();
-        return new(subtotal, discount, subtotal - discount, state.Discounts, applied, rejected, warnings);
+        return new(subtotal, discount, subtotal - discount, state.Discounts, applied,
+            ordered.Where(x => rejected.ContainsKey(x.Program.Id)).Select(x => rejected[x.Program.Id]).ToList(), warnings);
     }
 
     private static PromotionReason? Gate(PromotionProgram program, EngineOrder order)
@@ -123,7 +153,8 @@ public class PromotionEngine(PromotionRuleValidator validator, PromotionRuleEval
             var match = evaluator.Evaluate(root, order, null, document: true);
             if (!match.IsMatch)
                 return Quote.Reject(match.MissingRequired ? PromotionReason.MustHaveMissing : PromotionReason.RuleNotMatched);
-            lines.AddRange(order.Lines.Select(x => new EligibleLine(x, evaluator.QuantityUnit(root, order, x))));
+            var unit = PromotionRuleEvaluator.DocumentQuantityUnit(root);
+            lines.AddRange(order.Lines.Select(x => new EligibleLine(x, unit)));
         }
         else
         {
@@ -139,18 +170,29 @@ public class PromotionEngine(PromotionRuleValidator validator, PromotionRuleEval
                 return Quote.Reject(missingRequired ? PromotionReason.MustHaveMissing : PromotionReason.RuleNotMatched);
         }
 
-        var basis = lines.Select(x => new
+        var amounts = lines.Select(x => new
+        {
+            x.Line,
+            x.UomCode,
+            Amount = Math.Max(0, x.Line.Amount - state.BasisDeductions[x.Line.Idx])
+        }).ToList();
+        var basis = amounts.Select(x => new
         {
             x.Line.Idx,
+            x.Amount,
             Value = program.BreakBy == BreakBy.A
-                ? Math.Max(0, x.Line.Amount - state.BasisDeductions[x.Line.Idx])
+                ? x.Amount
                 : x.Line.Product.FindUnit(x.UomCode) is { Rate: > 0 } unit
                     ? x.Line.BaseQuantity / unit.Rate
                     : (decimal?)null
         }).Where(x => x.Value.HasValue).ToList();
+        // A document percentage applies to the whole order, even when only some lines can be counted toward the tier.
+        var documentPercent = program.PromotionType == PromotionType.D && program.PromoBy == PromoBy.P;
         var groups = program.PromotionType == PromotionType.L
-            ? basis.Select(x => new Basis(x.Value.GetValueOrDefault(), [x.Idx], x.Idx)).ToList()
-            : [new Basis(basis.Sum(x => x.Value.GetValueOrDefault()), basis.Select(x => x.Idx).ToList(), null)];
+            ? basis.Select(x => new Basis(x.Value.GetValueOrDefault(), x.Amount, [x.Idx], x.Idx)).ToList()
+            : [new Basis(basis.Sum(x => x.Value.GetValueOrDefault()),
+                documentPercent ? amounts.Sum(x => x.Amount) : basis.Sum(x => x.Amount),
+                documentPercent ? amounts.Select(x => x.Line.Idx).ToList() : basis.Select(x => x.Idx).ToList(), null)];
         var breaks = offer.Breaks.OrderByDescending(x => x.BreakValue).ThenBy(x => x.Idx).ThenBy(x => x.Id).ToList();
         var drafts = groups.SelectMany(group => BuildAwards(program.PromoBy, group, breaks, offer.FreeItems)).ToList();
         if (drafts.Count == 0)
@@ -206,7 +248,7 @@ public class PromotionEngine(PromotionRuleValidator validator, PromotionRuleEval
             yield break;
         var discount = promoBy switch
         {
-            PromoBy.P => group.Value * Math.Clamp(top.Discount, 0, 100) / 100,
+            PromoBy.P => group.Amount * Math.Clamp(top.Discount, 0, 100) / 100,
             PromoBy.A or PromoBy.AQ => top.Discount,
             _ => 0
         };
@@ -299,7 +341,19 @@ public class PromotionEngine(PromotionRuleValidator validator, PromotionRuleEval
         x.Discount + x.Gifts.Sum(g => resources.Products[g.ProductId].SalesPrice * g.BaseQuantity));
 
     private sealed record EligibleLine(EngineLine Line, string UomCode);
-    private sealed record Basis(decimal Value, IReadOnlyList<int> LineIndices, int? LineIdx);
+    private sealed record Basis(decimal Value, decimal Amount, IReadOnlyList<int> LineIndices, int? LineIdx);
+    private sealed record SelectionGroup(PromotionReason Reason, IReadOnlyList<Guid> Candidates)
+    {
+        public bool HasWinner { get; set; }
+
+        public bool IsWaiting(Guid programId, HashSet<Guid> processed)
+        {
+            foreach (var candidate in Candidates)
+                if (!processed.Contains(candidate))
+                    return candidate != programId;
+            return false;
+        }
+    }
     private sealed record AwardDraft(PromotionBreak Break, Basis Group, decimal Discount, decimal GiftTimes,
         IReadOnlyList<PromotionFreeItem> Gifts);
     private sealed record Quote(PricingState? State, IReadOnlyList<EngineAward> Awards, PromotionReason? Reason,

@@ -1,0 +1,27 @@
+@inherits PromotionUiComponent
+
+<Table Narrow>
+    <TableHeader><TableRow>
+        <TableHeaderCell>#</TableHeaderCell><TableHeaderCell>@L["PromoUI:Product"]</TableHeaderCell>
+        <TableHeaderCell>@L["PromoUI:Unit"]</TableHeaderCell><TableHeaderCell>@L["PromoUI:Quantity"]</TableHeaderCell>
+        <TableHeaderCell>@L["PromoUI:UnitPrice"]</TableHeaderCell><TableHeaderCell>@L["PromoUI:LineAmount"]</TableHeaderCell>
+        <TableHeaderCell>@L["PromoUI:Discount"]</TableHeaderCell>
+    </TableRow></TableHeader>
+    <TableBody>
+        @foreach (var line in Lines)
+        {
+            <tr @key="line.Idx" class="@(line.IsFreeItem ? "promo-free-line" : "")">
+                <td>@line.Idx</td>
+                <td>@line.ProductCode · @line.ProductName
+                    @if (line.IsFreeItem) { <span class="promo-status promo-status-Completed">@L["PromoUI:FreeItem"]</span> }
+                </td>
+                <td>@line.UomCode</td><td>@Number(line.Quantity)</td>
+                <td>@Money(line.UnitPrice)</td><td>@Money(line.Amount)</td><td>@Money(line.Discount)</td>
+            </tr>
+        }
+    </TableBody>
+</Table>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<SalesOrderLineDto> Lines { get; set; } = [];
+}

@@ -11,8 +11,8 @@ public class PromotionRuleEvaluator : DomainService
 
     public Match Evaluate(RuleNode root, EngineOrder order, EngineLine? line, bool document = false) => VisitNode(root, order, line, document);
 
-    public string QuantityUnit(RuleNode root, EngineOrder order, EngineLine line) =>
-        FindQuantityUnit(root, order, line) ?? PromotionRules.BaseUom;
+    internal static string DocumentQuantityUnit(RuleNode root) =>
+        FindProductUnit(root) ?? PromotionRules.BaseUom;
 
     private static bool MatchesValue(RuleValue? value, DimensionValue candidate) =>
         Guid.TryParse(value?.Id, out var id)
@@ -95,13 +95,10 @@ public class PromotionRuleEvaluator : DomainService
             });
     }
 
-    private static string? FindQuantityUnit(RuleNode node, EngineOrder order, EngineLine line)
+    private static string? FindProductUnit(RuleNode node)
     {
         if (node.Type == "PREDICATE" && PromotionRules.IsProductDimension(node.Dimension))
-            return Predicate(node, order, line, false).UomCode;
-        if (node.Type is "ALL" or "ANY")
-            return (node.Children ?? []).Where(x => VisitNode(x!, order, null, document: true).IsMatch)
-                .Select(x => FindQuantityUnit(x!, order, line)).FirstOrDefault(x => x is not null);
-        return null;
+            return node.UomCode;
+        return node.Children?.Select(x => FindProductUnit(x!)).FirstOrDefault(x => x is not null);
     }
 }

@@ -1,0 +1,244 @@
+@inherits PromotionUiComponent
+@inject IPromotionLookupAppService Lookups
+
+@if (Error is not null) { <div class="alert alert-danger" role="alert">@Error</div> }
+<div>
+    <div class="promo-actions promo-section-actions">
+        <button type="button" class="btn btn-primary btn-sm" data-test-id="btn-add-break" disabled="@Locked" @onclick="AddBreakAsync">@L["PromoUI:AddBreak"]</button>
+        <button type="button" class="btn btn-outline-secondary btn-sm" data-test-id="btn-expand-all-breaks" @onclick="ToggleAll">
+            @L[AllExpanded ? "PromoUI:CollapseAll" : "PromoUI:ExpandAll"]
+        </button>
+    </div>
+    <div class="promo-breaks">
+        @for (var i = 0; i < Breaks.Count; i++)
+        {
+            var tier = Breaks[i];
+            var index = i + 1;
+            var open = !Collapsed.Contains(tier);
+            <article class="promo-break" data-test-id="break-row" @key="tier">
+                <div class="promo-break-heading">
+                    <button class="btn btn-outline-secondary btn-sm" type="button" aria-expanded="@(open ? "true" : "false")"
+                            aria-label="@L["PromoUI:ToggleBreak", index]" @onclick="() => Toggle(tier)">@(open ? "▾" : "▸") @index</button>
+                    <label>@L["PromoUI:Description"] *
+                        <input class="form-control form-control-sm" maxlength="500" data-test-id="break-description" disabled="@Locked"
+                               @bind="tier.Description" @bind:event="oninput" @bind:after="ChangedAsync" />
+                    </label>
+                    <button type="button" class="btn btn-outline-danger btn-sm" disabled="@Locked" @onclick="() => RemoveBreakAsync(tier)">@L["PromoUI:Remove"]</button>
+                </div>
+                <fieldset class="promo-break-fields promo-fieldset" disabled="@Locked">
+                    <label>@L["PromoUI:BreakValue"] *
+                        <input class="form-control form-control-sm" type="number" min="0.0001" step="0.0001" data-test-id="break-value"
+                               @bind="tier.BreakValue" @bind:after="ChangedAsync" />
+                    </label>
+                    <label>@L[PromoBy == PromoBy.P ? "PromoUI:DiscountPercent" : "PromoUI:DiscountAmount"]
+                        <input class="form-control form-control-sm" type="number" min="0" max="@(PromoBy == PromoBy.P ? "100" : null)"
+                               step="0.01" data-test-id="break-discount" disabled="@(PromoBy == PromoBy.Q)"
+                               @bind="tier.Discount" @bind:after="ChangedAsync" />
+                    </label>
+                    <label>@L["PromoUI:MaxCount"]
+                        <input class="form-control form-control-sm" type="number" min="0" @bind="tier.MaxCount" @bind:after="ChangedAsync" />
+                    </label>
+                    <label>@L["PromoUI:Budget"]
+                        <select class="form-select form-select-sm" @bind="tier.PromotionBudgetId" @bind:after="ChangedAsync">
+                            <option value="">@L["PromoUI:None"]</option>
+                            @foreach (var budget in Budgets)
+                            {
+                                <option value="@budget.Id">@budget.Code · @budget.Name (@Label(budget.Unit))</option>
+                            }
+                            @if (tier.PromotionBudgetId is { } savedBudget && Budgets.All(x => x.Id != savedBudget))
+                            {
+                                <option value="@savedBudget" disabled>@L["PromoUI:Unavailable"]</option>
+                            }
+                        </select>
+                    </label>
+                    <label>@L["PromoUI:ThresholdType"]
+                        <select class="form-select form-select-sm" @bind="tier.SuggestedThresholdType" @bind:after="() => ThresholdChangedAsync(tier)">
+                            <option value="">@L["PromoUI:None"]</option>
+                            @foreach (var option in Enum.GetValues<ThresholdType>()) { <option value="@option">@Label(option)</option> }
+                        </select>
+                    </label>
+                    <label>@L["PromoUI:ThresholdValue"]
+                        <input class="form-control form-control-sm" type="number" min="0" step="0.0001"
+                               disabled="@(tier.SuggestedThresholdType is null or ThresholdType.Never)"
+                               @bind="tier.SuggestedThresholdValue" @bind:after="ChangedAsync" />
+                    </label>
+                </fieldset>
+                @if (open)
+                {
+                    <div class="promo-gifts">
+                        <div class="promo-toolbar">
+                            <h3>@L["PromoUI:GiftsForTier", index]</h3>
+                            <button type="button" class="btn btn-outline-primary btn-sm" data-test-id="btn-add-free-item"
+                                    disabled="@(Locked || PromoBy is not (PromoBy.Q or PromoBy.AQ))" @onclick="() => AddGiftsTo = tier">
+                                @L["PromoUI:AddFreeItem"]
+                            </button>
+                        </div>
+                        @if (tier.FreeItems.Count > 0)
+                        {
+                            <fieldset class="promo-fieldset" disabled="@Locked">
+                            <Table Narrow>
+                                <TableHeader><TableRow>
+                                    <TableHeaderCell>@L["PromoUI:Product"]</TableHeaderCell><TableHeaderCell>@L["PromoUI:Unit"]</TableHeaderCell>
+                                    <TableHeaderCell>@L["PromoUI:Warehouse"]</TableHeaderCell><TableHeaderCell>@L["PromoUI:Location"]</TableHeaderCell>
+                                    <TableHeaderCell>@L["PromoUI:Quantity"]</TableHeaderCell><TableHeaderCell>@L["PromoUI:Actions"]</TableHeaderCell>
+                                </TableRow></TableHeader>
+                                <TableBody>
+                                    @foreach (var gift in tier.FreeItems)
+                                    {
+                                        var product = Products.FirstOrDefault(x => x.Id == gift.ProductId);
+                                        <tr data-test-id="free-item-row" @key="gift">
+                                            <td>@(product is null ? gift.ProductId.ToString() : $"{product.Code} · {product.Name}")</td>
+                                            <td><PromoLookupSelect Items="@(Units.GetValueOrDefault(gift.ProductId) ?? [])" Value="gift.UomId"
+                                                    Label="@L["PromoUI:Unit"]" ValueChanged="value => SetUnitAsync(gift, value)" /></td>
+                                            <td><PromoLookupSelect Items="@(Warehouses.GetValueOrDefault(gift.ProductId) ?? [])" Value="gift.WarehouseId"
+                                                    Label="@L["PromoUI:Warehouse"]" Placeholder="PromoUI:Automatic"
+                                                    ValueChanged="value => ChangeWarehouseAsync(gift, value)" /></td>
+                                            <td><PromoLookupSelect Items="@(gift.WarehouseId is { } warehouse ? Locations.GetValueOrDefault(warehouse) ?? [] : [])"
+                                                    Value="gift.WarehouseLocationId" Disabled="@(!gift.WarehouseId.HasValue)"
+                                                    Label="@L["PromoUI:Location"]" Placeholder="PromoUI:None"
+                                                    ValueChanged="value => SetLocationAsync(gift, value)" /></td>
+                                            <td><input class="form-control form-control-sm" aria-label="@L["PromoUI:Quantity"]" type="number" min="0.0001"
+                                                       step="0.0001" @bind="gift.Quantity" @bind:after="ChangedAsync" /></td>
+                                            <td><button class="btn btn-outline-danger btn-sm" type="button"
+                                                        @onclick="() => RemoveGiftAsync(tier, gift)">@L["PromoUI:Remove"]</button></td>
+                                        </tr>
+                                    }
+                                </TableBody>
+                            </Table>
+                            </fieldset>
+                        }
+                    </div>
+                }
+            </article>
+        }
+        @if (Breaks.Count == 0) { <p class="promo-empty">@L["PromoUI:NoBreaks"]</p> }
+    </div>
+</div>
+
+@if (AddGiftsTo is not null)
+{
+    <PromoPicker Title="@L["PromoUI:AddFreeItem"]" Rows="Products" AllowEmpty="false"
+                 Cancel="ClosePicker" Confirm="AddProductsAsync" />
+}
+
+@code {
+    [Parameter, EditorRequired] public List<PromotionBreakDto> Breaks { get; set; } = [];
+    [Parameter] public bool ReadOnly { get; set; }
+    [Parameter] public PromoBy PromoBy { get; set; }
+    [Parameter] public IReadOnlyList<PromotionLookupDto> Products { get; set; } = [];
+    [Parameter] public IReadOnlyList<PromotionBudgetLookupDto> Budgets { get; set; } = [];
+    [Parameter] public EventCallback Changed { get; set; }
+
+    private readonly HashSet<PromotionBreakDto> Collapsed = [];
+    private readonly Dictionary<Guid, IReadOnlyList<PromotionLookupDto>> Units = [];
+    private readonly Dictionary<Guid, IReadOnlyList<PromotionLookupDto>> Warehouses = [];
+    private readonly Dictionary<Guid, IReadOnlyList<PromotionLookupDto>> Locations = [];
+    private PromotionBreakDto? AddGiftsTo { get; set; }
+    private bool AllExpanded => Collapsed.Count == 0;
+    private bool Locked => ReadOnly || Busy;
+
+    protected override Task OnParametersSetAsync() => RunAsync(async () =>
+    {
+        foreach (var gift in Breaks.SelectMany(x => x.FreeItems))
+        {
+            await LoadProductAsync(gift.ProductId);
+            await LoadLocationsAsync(gift.WarehouseId);
+        }
+    });
+
+    private async Task LoadProductAsync(Guid product)
+    {
+        if (!Units.ContainsKey(product))
+            Units[product] = await Lookups.GetUnitsAsync(product);
+        if (!Warehouses.ContainsKey(product))
+            Warehouses[product] = await Lookups.GetWarehousesAsync(product);
+    }
+
+    private async Task LoadLocationsAsync(Guid? warehouse)
+    {
+        if (warehouse is { } id && !Locations.ContainsKey(id))
+            Locations[id] = await Lookups.GetLocationsAsync(id);
+    }
+
+    private Task ChangedAsync() => Changed.InvokeAsync();
+    private void ClosePicker() => AddGiftsTo = null;
+    private Task AddBreakAsync()
+    {
+        Breaks.Add(new() { Idx = Breaks.Count + 1 });
+        return ChangedAsync();
+    }
+
+    private Task RemoveBreakAsync(PromotionBreakDto tier)
+    {
+        Collapsed.Remove(tier);
+        Breaks.Remove(tier);
+        for (var i = 0; i < Breaks.Count; i++)
+            Breaks[i].Idx = i + 1;
+        return ChangedAsync();
+    }
+
+    private void Toggle(PromotionBreakDto tier)
+    {
+        if (!Collapsed.Remove(tier))
+            Collapsed.Add(tier);
+    }
+
+    private void ToggleAll()
+    {
+        if (AllExpanded)
+            Collapsed.UnionWith(Breaks);
+        else
+            Collapsed.Clear();
+    }
+
+    private Task ThresholdChangedAsync(PromotionBreakDto tier)
+    {
+        if (tier.SuggestedThresholdType is null or ThresholdType.Never)
+            tier.SuggestedThresholdValue = null;
+        return ChangedAsync();
+    }
+
+    private Task AddProductsAsync(IReadOnlyList<PromotionLookupDto> products) => RunAsync(async () =>
+    {
+        if (AddGiftsTo is not { } tier)
+            return;
+        foreach (var item in products)
+            await LoadProductAsync(item.Id!.Value);
+        foreach (var item in products)
+        {
+            var id = item.Id!.Value;
+            var unit = Units[id].FirstOrDefault(x => x.Id == item.BaseUomId) ?? Units[id].FirstOrDefault();
+            tier.FreeItems.Add(new() { Idx = tier.FreeItems.Count + 1, ProductId = id, UomId = unit?.Id ?? Guid.Empty, Quantity = 1 });
+        }
+        ClosePicker();
+        await ChangedAsync();
+    });
+
+    private Task RemoveGiftAsync(PromotionBreakDto tier, PromotionFreeItemDto gift)
+    {
+        tier.FreeItems.Remove(gift);
+        for (var i = 0; i < tier.FreeItems.Count; i++)
+            tier.FreeItems[i].Idx = i + 1;
+        return ChangedAsync();
+    }
+
+    private Task SetUnitAsync(PromotionFreeItemDto gift, Guid? unit)
+    {
+        gift.UomId = unit ?? Guid.Empty;
+        return ChangedAsync();
+    }
+
+    private Task SetLocationAsync(PromotionFreeItemDto gift, Guid? location)
+    {
+        gift.WarehouseLocationId = location;
+        return ChangedAsync();
+    }
+
+    private Task ChangeWarehouseAsync(PromotionFreeItemDto gift, Guid? warehouse) => RunAsync(async () =>
+    {
+        await LoadLocationsAsync(warehouse);
+        gift.WarehouseId = warehouse;
+        gift.WarehouseLocationId = null;
+        await ChangedAsync();
+    });
+}

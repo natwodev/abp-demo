@@ -1,0 +1,158 @@
+@inherits PromotionUiComponent
+@inject IPromotionLookupAppService Lookups
+
+<div class="promo-rule-summary" data-test-id="rule-summary" aria-live="polite">
+    @L[Root.HasLeaf ? "PromoUI:RuleSummary" : "PromoUI:NoConditions", Describe(Root)]
+</div>
+@if (Error is not null) { <div class="alert alert-danger" role="alert">@Error</div> }
+@foreach (var issue in Issues.Where(x => x.Path == "$")) { <p class="promo-field-error">@issue.Message</p> }
+<fieldset disabled="@(ReadOnly || Busy)" class="promo-fieldset">
+    @if (!Root.IsGroup && !ReadOnly)
+    {
+        <button class="btn btn-outline-primary btn-sm" type="button" data-test-id="btn-add-group"
+                @onclick="WrapRootAsync">@L["PromoUI:AddGroup"]</button>
+    }
+    <PromotionRuleNode @key="Root" Editor="this" Node="Root" Path="$.root" Depth="1" />
+</fieldset>
+@if (PickerNode is { } node)
+{
+    <PromoPicker @key="node" Title="@L["PromoUI:PickValues"]" Rows="PickerRows"
+                 InitialSelection="@(PickerRows.Where(item => node.Values.Any(value => Matches(value, item))).Select(PromoPicker.Key).ToList())"
+                 Multiple="@(node.Operator != "MATCH")"
+                 Hierarchical="@(Dimension(node)?.DimensionType == DimensionType.Hierarchy)"
+                 Cancel="ClosePicker" Confirm="ApplySelectionAsync" />
+}
+
+@code {
+    [Parameter, EditorRequired] public EditablePromotionRule Root { get; set; } = default!;
+    [Parameter] public bool ReadOnly { get; set; }
+    [Parameter] public IReadOnlyList<PromotionDimensionDto> Dimensions { get; set; } = [];
+    [Parameter] public IReadOnlySet<string> EnabledDimensions { get; set; } = new HashSet<string>();
+    [Parameter] public IReadOnlyList<PromotionLookupDto> Units { get; set; } = [];
+    [Parameter] public IReadOnlyList<PromotionLookupDto> Products { get; set; } = [];
+    [Parameter] public IReadOnlyList<PromotionRuleIssueDto> Issues { get; set; } = [];
+    [Parameter] public EventCallback Changed { get; set; }
+    [Parameter] public EventCallback<EditablePromotionRule> RootChanged { get; set; }
+
+    private readonly Dictionary<Guid, IReadOnlyList<PromotionLookupDto>> ProductUnits = [];
+    private readonly Dictionary<string, IReadOnlyList<PromotionLookupDto>> DimensionRows = new(StringComparer.Ordinal);
+    private EditablePromotionRule? PickerNode { get; set; }
+    private IReadOnlyList<PromotionLookupDto> PickerRows { get; set; } = [];
+    private EditablePromotionRule? LoadedRoot { get; set; }
+
+    protected override Task OnParametersSetAsync()
+    {
+        if (LoadedRoot == Root)
+            return Task.CompletedTask;
+        LoadedRoot = Root;
+        return RunAsync(async () =>
+        {
+            var leaves = Root.Descendants().Where(x => !x.IsGroup && x.Values.Count > 0).ToList();
+            foreach (var leaf in leaves.Where(x => x.Type == "PREDICATE" && Dimension(x)?.DimensionType != DimensionType.Computed))
+                if (Dimension(leaf) is { } dimension)
+                    await LookupRowsAsync(dimension.Code);
+            foreach (var product in leaves.Where(x => x.Type == "MUST_HAVE").SelectMany(x => x.Values))
+                await LoadUnitsAsync(ProductId(product));
+        });
+    }
+
+    internal PromotionDimensionDto? Dimension(EditablePromotionRule node) =>
+        Dimensions.FirstOrDefault(dimension => dimension.Code == node.Dimension);
+
+    internal IReadOnlyList<PromotionLookupDto> UnitsFor(RuleValue value) =>
+        ProductId(value) is { } id && ProductUnits.TryGetValue(id, out var units) ? units : Units;
+
+    private Guid? ProductId(RuleValue value) => Guid.TryParse(value.Id, out var id) ? id
+        : Products.FirstOrDefault(item => Matches(value, item))?.Id;
+
+    private static bool Matches(RuleValue value, PromotionLookupDto item) =>
+        Guid.TryParse(value.Id, out var id) ? item.Id == id
+            : string.Equals(value.Code ?? value.Id, item.Code, StringComparison.OrdinalIgnoreCase);
+
+    private async Task LoadUnitsAsync(Guid? productId)
+    {
+        if (productId is { } id && !ProductUnits.ContainsKey(id))
+            ProductUnits[id] = Units.Where(x => x.Code == PromotionRules.BaseUom).Concat(await Lookups.GetUnitsAsync(id)).ToList();
+    }
+
+    private async Task<IReadOnlyList<PromotionLookupDto>> LookupRowsAsync(string dimension)
+    {
+        if (!DimensionRows.TryGetValue(dimension, out var rows))
+            DimensionRows[dimension] = rows = await Lookups.GetDimensionValuesAsync(dimension);
+        return rows;
+    }
+
+    internal string ValueLabel(EditablePromotionRule node, RuleValue value)
+    {
+        if (node.Dimension == "DAY_OF_WEEK")
+            return L["Day:" + value.Code];
+        var rows = node.Type == "MUST_HAVE" ? Products : DimensionRows.GetValueOrDefault(node.Dimension ?? "") ?? [];
+        var label = value.Name ?? rows.FirstOrDefault(x => Matches(value, x))?.Name;
+        return node.Dimension == "PRODUCT" || node.Type == "MUST_HAVE"
+            ? value.Code ?? label ?? value.Id ?? ""
+            : label ?? value.Code ?? value.Id ?? "";
+    }
+
+    internal Task OpenPickerAsync(EditablePromotionRule node) => RunAsync(async () =>
+    {
+        PickerRows = node.Type == "MUST_HAVE" ? Products
+            : await LookupRowsAsync(node.Dimension!);
+        PickerNode = node;
+    });
+
+    private void ClosePicker() => PickerNode = null;
+
+    private async Task ApplySelectionAsync(IReadOnlyList<PromotionLookupDto> selection)
+    {
+        if (PickerNode is not { } node)
+            return;
+        await RunAsync(async () =>
+        {
+            var values = new List<RuleValue>();
+            foreach (var item in selection)
+            {
+                var existing = node.Values.FirstOrDefault(x => Matches(x, item));
+                if (node.Type == "MUST_HAVE")
+                    await LoadUnitsAsync(item.Id);
+                values.Add(new RuleValue(item.Id?.ToString(), item.Code, item.Name,
+                    node.Type == "MUST_HAVE" ? existing?.Quantity ?? 1 : null,
+                    node.Type == "MUST_HAVE" ? existing?.UomCode ?? PromotionRules.BaseUom : null));
+            }
+            node.Values.Clear();
+            node.Values.AddRange(values);
+            ClosePicker();
+            await Changed.InvokeAsync();
+        });
+    }
+
+    private Task WrapRootAsync()
+    {
+        var group = new EditablePromotionRule();
+        group.Children.Add(Root);
+        return RootChanged.InvokeAsync(group);
+    }
+
+    private string Describe(EditablePromotionRule node)
+    {
+        if (node.IsGroup)
+        {
+            var children = node.Children.Select(Describe).ToList();
+            if (children.Count == 0)
+                return L["PromoUI:EmptyGroup"];
+            var separator = L[node.Type == "ANY" ? "PromoUI:Or" : "PromoUI:And"].Value;
+            var text = $"({string.Join($" {separator} ", children)})";
+            return node.Type == "NOT" ? L["PromoUI:Not", text] : text;
+        }
+
+        var values = node.Values.Select(value => node.Type == "MUST_HAVE"
+            ? $"{ValueLabel(node, value)} × {value.Quantity} {value.UomCode}"
+            : ValueLabel(node, value));
+        var summary = node.Values.Count > 0 ? string.Join(", ", values) : L["PromoUI:ChooseValue"].Value;
+        if (node.Type == "MUST_HAVE")
+            return L["PromoUI:MustHaveSummary", summary];
+        var name = node.Dimension is null ? L["Rule:PREDICATE"].Value : L["Dimension:" + node.Dimension].Value;
+        var operation = node.Operator is null ? "" : L["Operator:" + node.Operator].Value.ToLower(CultureInfo.CurrentCulture);
+        var unit = node.UomCode is null ? "" : $" · {Units.FirstOrDefault(x => x.Code == node.UomCode)?.Name ?? node.UomCode}";
+        return $"{name} {operation} {summary}{unit}";
+    }
+}

@@ -1,0 +1,20 @@
+@inherits AbpDemoComponentBase
+
+<section class="promo-card promo-section" data-test-id="@TestId">
+    <button class="promo-section-heading" type="button" @onclick="Toggle" aria-expanded="@(Collapsed ? "false" : "true")">
+        <span class="promo-section-title"><span aria-hidden="true">@(Collapsed ? "▸" : "▾")</span> @Title</span>
+        <span class="promo-section-hint">@L["PromoUI:ToggleSection"]</span>
+    </button>
+    <div class="promo-section-body" hidden="@Collapsed">@ChildContent</div>
+</section>
+
+@code {
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter] public string? TestId { get; set; }
+    [Parameter] public bool InitiallyCollapsed { get; set; }
+    [Parameter, EditorRequired] public RenderFragment ChildContent { get; set; } = default!;
+
+    private bool Collapsed { get; set; }
+    protected override void OnInitialized() => Collapsed = InitiallyCollapsed;
+    private void Toggle() => Collapsed = !Collapsed;
+}

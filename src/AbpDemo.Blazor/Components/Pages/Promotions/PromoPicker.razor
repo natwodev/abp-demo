@@ -1,0 +1,96 @@
+@inherits AbpDemoComponentBase
+
+<Modal Visible="true" Closing="OnClosing">
+    <ModalContent Centered Size="ModalSize.Large">
+        <div class="promo-picker" data-test-id="picker">
+            <ModalHeader><ModalTitle>@Title</ModalTitle><CloseButton Clicked="Cancel" /></ModalHeader>
+            <ModalBody>
+                @{ var rows = VisibleRows().ToList(); }
+                <label class="promo-picker-search">@L["PromoUI:Search"]
+                    <input type="search" class="form-control" @bind="Search" @bind:event="oninput" data-test-id="picker-search" />
+                </label>
+                <div class="promo-picker-list" role="group" aria-label="@Title">
+                    @foreach (var entry in rows)
+                    {
+                        <label class="promo-picker-row" data-test-id="picker-row" @key="Key(entry.Row)"
+                               style="@($"--picker-depth:{entry.Depth}")">
+                            <input type="checkbox" checked="@Selected.Contains(Key(entry.Row))"
+                                   @onchange="args => Toggle(entry.Row, args.Value is true)" />
+                            <strong>@entry.Row.Code</strong><span>@entry.Row.Name</span>
+                        </label>
+                    }
+                    @if (rows.Count == 0) { <p class="promo-empty">@L["PromoUI:NoResults"]</p> }
+                </div>
+            </ModalBody>
+            <ModalFooter>
+                <Button Color="Color.Secondary" Clicked="Cancel">@L["PromoUI:Close"]</Button>
+                <button class="btn btn-primary" type="button" data-test-id="picker-confirm"
+                        disabled="@(!AllowEmpty && Selected.Count == 0)" @onclick="ConfirmAsync">@L["PromoUI:Apply"]</button>
+            </ModalFooter>
+        </div>
+    </ModalContent>
+</Modal>
+
+@code {
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter] public IReadOnlyList<PromotionLookupDto> Rows { get; set; } = [];
+    [Parameter] public IReadOnlyList<string> InitialSelection { get; set; } = [];
+    [Parameter] public bool Multiple { get; set; } = true;
+    [Parameter] public bool AllowEmpty { get; set; } = true;
+    [Parameter] public bool Hierarchical { get; set; }
+    [Parameter] public EventCallback Cancel { get; set; }
+    [Parameter] public EventCallback<IReadOnlyList<PromotionLookupDto>> Confirm { get; set; }
+
+    private readonly HashSet<string> Selected = new(StringComparer.OrdinalIgnoreCase);
+    private string Search { get; set; } = "";
+
+    protected override void OnInitialized() => Selected.UnionWith(InitialSelection);
+    internal static string Key(PromotionLookupDto row) => row.Id?.ToString() ?? row.Code;
+
+    private void Toggle(PromotionLookupDto row, bool select)
+    {
+        if (!select)
+        {
+            Selected.Remove(Key(row));
+            return;
+        }
+        if (!Multiple)
+            Selected.Clear();
+        Selected.Add(Key(row));
+    }
+
+    private Task ConfirmAsync() => Confirm.InvokeAsync(Rows.Where(x => Selected.Contains(Key(x))).ToList());
+    private Task OnClosing(ModalClosingEventArgs args) => Cancel.InvokeAsync();
+
+    private IEnumerable<(PromotionLookupDto Row, int Depth)> VisibleRows()
+    {
+        var term = Search.Trim();
+        bool Matches(PromotionLookupDto x) => x.Code.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+            x.Name.Contains(term, StringComparison.CurrentCultureIgnoreCase);
+        if (!Hierarchical)
+            return Rows.Where(Matches).Select(x => (x, 0));
+
+        var entries = Rows.Where(x => x.Id.HasValue).ToDictionary(x => x.Id!.Value);
+        var visible = new HashSet<Guid>();
+        foreach (var match in entries.Values.Where(Matches))
+        {
+            var current = match;
+            while (visible.Add(current.Id!.Value) && current.ParentId is { } parent && entries.TryGetValue(parent, out var next))
+                current = next;
+        }
+
+        var visited = new HashSet<Guid>();
+        var branches = entries.Values.ToLookup(x => x.ParentId);
+        IEnumerable<(PromotionLookupDto, int)> Branch(PromotionLookupDto row, int depth)
+        {
+            if (!visible.Contains(row.Id!.Value) || !visited.Add(row.Id.Value))
+                yield break;
+            yield return (row, depth);
+            foreach (var child in branches[row.Id].SelectMany(x => Branch(x, depth + 1)))
+                yield return child;
+        }
+
+        return entries.Values.Where(x => !x.ParentId.HasValue || !entries.ContainsKey(x.ParentId.Value))
+            .SelectMany(x => Branch(x, 0));
+    }
+}

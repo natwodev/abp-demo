@@ -1,0 +1,156 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+using AbpDemo.Promotions;
+using AbpDemo.Sales;
+using Microsoft.AspNetCore.Components;
+
+namespace AbpDemo.Blazor.Components.Pages.Promotions;
+
+public partial class PromotionSimulator
+{
+    private const decimal MaxOrderAmount = 9_999_999_999_999_999.99m;
+    [Inject] private IPromotionLookupAppService Lookups { get; set; } = default!;
+    [Inject] private ISalesOrderAppService Orders { get; set; } = default!;
+    [SupplyParameterFromQuery(Name = "includeOpen")] public bool? IncludeOpen { get; set; }
+
+    private SalesOrderInput Order { get; set; } = new() { Lines = [new() { Quantity = 1 }] };
+    private DateOnly? OrderDate { get; set; } = DateOnly.FromDateTime(DateTime.Today);
+    private IReadOnlyList<PromotionLookupDto> Customers { get; set; } = [];
+    private IReadOnlyList<PromotionLookupDto> Products { get; set; } = [];
+    private IReadOnlyList<PromotionLookupDto> Channels { get; set; } = [];
+    private IReadOnlyList<PromotionLookupDto> Locations { get; set; } = [];
+    private readonly Dictionary<Guid, IReadOnlyList<PromotionLookupDto>> Units = [];
+    private PromotionSimulationDto? Result { get; set; }
+    private SalesOrderDetailDto? Saved { get; set; }
+
+    protected override Task OnInitializedAsync() => RunAsync(async () =>
+    {
+        Customers = await Lookups.GetCustomersAsync();
+        Products = await Lookups.GetProductsAsync();
+        Channels = await Lookups.GetDimensionValuesAsync("PROMOTION_CHANNEL");
+    });
+
+    protected override void OnParametersSet()
+    {
+        Order.IncludeOpen = IncludeOpen == true;
+        Invalidate();
+    }
+
+    private void Invalidate()
+    {
+        Error = null;
+        Result = null;
+        Saved = null;
+    }
+
+    private Task ChangeCustomerAsync(Guid? customer) => RunAsync(async () =>
+    {
+        Locations = customer.HasValue ? await Lookups.GetCustomerLocationsAsync(customer.Value) : [];
+        Order.CustomerId = customer ?? Guid.Empty;
+        Order.WarehouseLocationId = null;
+        Invalidate();
+    });
+
+    private void SetChannel(Guid? channel)
+    {
+        Order.PromotionChannelId = channel;
+        Invalidate();
+    }
+
+    private void SetLocation(Guid? location)
+    {
+        Order.WarehouseLocationId = location;
+        Invalidate();
+    }
+
+    private void AddLine()
+    {
+        Order.Lines.Add(new() { Quantity = 1 });
+        Invalidate();
+    }
+
+    private void RemoveLine(SalesOrderLineInput line)
+    {
+        Order.Lines.Remove(line);
+        Invalidate();
+    }
+
+    private Task ChangeProductAsync(SalesOrderLineInput line, Guid? productId) => RunAsync(async () =>
+    {
+        var product = Products.FirstOrDefault(x => x.Id == productId);
+        if (productId is { } id && !Units.ContainsKey(id))
+            Units[id] = await Lookups.GetUnitsAsync(id);
+        line.ProductId = productId ?? Guid.Empty;
+        var units = Units.GetValueOrDefault(line.ProductId) ?? [];
+        ChangeUnit(line, (units.FirstOrDefault(x => x.Id == product?.BaseUomId) ?? units.FirstOrDefault())?.Id);
+    });
+
+    private void ChangeUnit(SalesOrderLineInput line, Guid? unitId)
+    {
+        line.UomId = unitId ?? Guid.Empty;
+        line.UnitPrice = unitId is null ? null : DefaultPrice(line);
+        Invalidate();
+    }
+
+    private decimal DefaultPrice(SalesOrderLineInput line)
+    {
+        var unit = Units.GetValueOrDefault(line.ProductId)?.FirstOrDefault(x => x.Id == line.UomId);
+        var price = Products.FirstOrDefault(x => x.Id == line.ProductId)?.Price ?? 0;
+        return decimal.Round(price * (unit?.ConversionRate ?? 0), 2, MidpointRounding.AwayFromZero);
+    }
+
+    private string LineAmount(SalesOrderLineInput line)
+    {
+        var price = line.UnitPrice ?? DefaultPrice(line);
+        if (line.Quantity <= 0 || price is < 0 or > MaxOrderAmount ||
+            (line.Quantity >= 1 && price > MaxOrderAmount / line.Quantity))
+            return "—";
+        return Money(decimal.Round(line.Quantity * price, 2, MidpointRounding.AwayFromZero));
+    }
+
+    private bool ValidateOrder()
+    {
+        if (Order.CustomerId == Guid.Empty || OrderDate is null)
+            Error = L["PromoUI:OrderRequired"];
+        else if (Order.Lines.Count == 0 || Order.Lines.Any(x =>
+            x.ProductId == Guid.Empty || x.UomId == Guid.Empty || x.Quantity <= 0 || x.UnitPrice < 0))
+            Error = L["PromoUI:InvalidLines"];
+        else
+        {
+            Order.OrderDate = OrderDate.Value;
+            return true;
+        }
+        return false;
+    }
+
+    private Task CalculateAsync() => RunAsync(async () =>
+    {
+        if (ValidateOrder())
+            Result = await Orders.SimulateAsync(Order);
+    });
+
+    private Task SaveAsync() => RunAsync(async () =>
+    {
+        if (Saved is null && ValidateOrder())
+        {
+            Saved = await Orders.CreateAsync(Order);
+            Result = null;
+        }
+    });
+
+    private void Reset()
+    {
+        Order = new() { IncludeOpen = IncludeOpen == true, Lines = [new() { Quantity = 1 }] };
+        OrderDate = DateOnly.FromDateTime(DateTime.Today);
+        Locations = [];
+        Invalidate();
+    }
+
+    private static string GiftLabel(PromotionSimulationDto result, PromotionGiftResultDto gift)
+    {
+        var line = result.Lines.FirstOrDefault(x => x.ProductId == gift.ProductId && x.UomId == gift.UomId);
+        return $"{Number(gift.Quantity)} {line?.UomCode ?? gift.UomId.ToString()} · {line?.ProductName ?? gift.ProductId.ToString()}";
+    }
+}

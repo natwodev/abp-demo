@@ -18,4 +18,5 @@ Inject các interface trong `AbpDemo.Promotions` và `AbpDemo.Sales` vào compon
 - Khóa nội dung khi `Status` khác `Open`. `DocStatus` lần lượt là 0, 1 và 2 cho mở, hoàn tất và đã hủy.
 - Quyền `AbpDemo.Promotions` cấp quyền xem form và dữ liệu tra cứu. Các thao tác ghi và tính thử dùng quyền con tương ứng trong `AbpDemoPermissions.Promotions`. Đơn đã lưu dùng nhóm `AbpDemo.SalesOrders` với quyền con `Create` hoặc `Cancel`.
 - Dùng các khóa `Enum:{TênEnum}.{GiáTrị}`, `Operator:{Mã}`, `Rule:{Loại}`, `Reason:{Mã}` và `Dimension:{Mã}` từ `AbpDemoResource` khi cần hiển thị nhãn.
-- Nếu nhiều điều kiện sản phẩm cùng khớp một dòng, mức theo số lượng dùng ĐVT của điều kiện sản phẩm khớp đầu tiên theo thứ tự cây. Dòng không có điều kiện sản phẩm khớp dùng ĐVT cơ sở.
+- Với mức theo số lượng, CTKM loại D dùng ĐVT của điều kiện sản phẩm đầu tiên trong cây để đếm mọi dòng. Loại L và G dùng ĐVT của điều kiện sản phẩm khớp đầu tiên cho từng dòng. Khi không có điều kiện sản phẩm tương ứng, dùng ĐVT cơ sở. Dòng thiếu ĐVT cần quy đổi không được tính vào số lượng.
+- Với `PromoBy=P` và `BreakBy=Q`, số lượng chọn mức. Phần trăm giảm giá tính trên thành tiền sau khấu trừ của dòng (L), các dòng đủ điều kiện có ĐVT quy đổi (G), hoặc toàn đơn (D).

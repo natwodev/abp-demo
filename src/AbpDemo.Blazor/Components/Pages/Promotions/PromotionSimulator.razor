@@ -1,0 +1,149 @@
+@page "/promotion-simulator"
+@attribute [Authorize(AbpDemoPermissions.Promotions.Default)]
+@attribute [Authorize(AbpDemoPermissions.Promotions.Simulate)]
+@inherits PromotionUiComponent
+
+<PageTitle>@L["Menu:PromotionSimulator"]</PageTitle>
+<div class="promo-page">
+    <header class="promo-header"><h1>@L["Menu:PromotionSimulator"]</h1></header>
+    @if (Error is not null) { <Alert Color="Color.Danger" Visible>@Error</Alert> }
+    <section class="promo-card promo-content">
+        <fieldset class="promo-fieldset" disabled="@Busy">
+            <div class="promo-filters">
+                <label>@L["PromoUI:Customer"] *
+                    <PromoLookupSelect Items="Customers" Label="@L["PromoUI:Customer"]" TestId="sim-customer"
+                                       Value="@(Order.CustomerId == Guid.Empty ? null : Order.CustomerId)" ValueChanged="ChangeCustomerAsync" />
+                </label>
+                <label>@L["PromoUI:OrderDate"] *
+                    <input class="form-control form-control-sm" type="date" data-test-id="sim-date" @bind="OrderDate" @bind:after="Invalidate" />
+                </label>
+                <label>@L["PromoUI:OrderTime"]
+                    <input class="form-control form-control-sm" type="time" @bind="Order.OrderTime" @bind:after="Invalidate" />
+                </label>
+                <label>@L["Dimension:PROMOTION_CHANNEL"]
+                    <PromoLookupSelect Items="Channels" Label="@L["Dimension:PROMOTION_CHANNEL"]"
+                                       Value="Order.PromotionChannelId" ValueChanged="SetChannel" Placeholder="PromoUI:None" />
+                </label>
+                <label>@L["PromoUI:Location"]
+                    <PromoLookupSelect Items="Locations" Label="@L["PromoUI:Location"]" Disabled="@(Order.CustomerId == Guid.Empty)"
+                                       Value="Order.WarehouseLocationId" ValueChanged="SetLocation" Placeholder="PromoUI:None" />
+                </label>
+            </div>
+            <div class="promo-toolbar">
+                <h2>@L["PromoUI:OrderLines"]</h2>
+                <button class="btn btn-outline-primary btn-sm" type="button" data-test-id="sim-add-line" @onclick="AddLine">@L["PromoUI:AddLine"]</button>
+            </div>
+            <Table Narrow>
+                <TableHeader><TableRow>
+                    <TableHeaderCell>#</TableHeaderCell><TableHeaderCell>@L["PromoUI:Product"]</TableHeaderCell>
+                    <TableHeaderCell>@L["PromoUI:Unit"]</TableHeaderCell><TableHeaderCell>@L["PromoUI:Quantity"]</TableHeaderCell>
+                    <TableHeaderCell>@L["PromoUI:UnitPrice"]</TableHeaderCell><TableHeaderCell>@L["PromoUI:LineAmount"]</TableHeaderCell>
+                    <TableHeaderCell>@L["PromoUI:Actions"]</TableHeaderCell>
+                </TableRow></TableHeader>
+                <TableBody>
+                    @for (var i = 0; i < Order.Lines.Count; i++)
+                    {
+                        var line = Order.Lines[i];
+                        <tr @key="line" data-test-id="sim-line">
+                            <td>@(i + 1)</td>
+                            <td><PromoLookupSelect Items="Products" Label="@L["PromoUI:Product"]" TestId="sim-product"
+                                    Value="@(line.ProductId == Guid.Empty ? null : line.ProductId)" ValueChanged="value => ChangeProductAsync(line, value)" /></td>
+                            <td><PromoLookupSelect Items="@(Units.GetValueOrDefault(line.ProductId) ?? [])" Label="@L["PromoUI:Unit"]"
+                                    Disabled="@(line.ProductId == Guid.Empty)" Value="@(line.UomId == Guid.Empty ? null : line.UomId)"
+                                    ValueChanged="value => ChangeUnit(line, value)" /></td>
+                            <td><input class="form-control form-control-sm" type="number" aria-label="@L["PromoUI:Quantity"]" data-test-id="sim-quantity"
+                                       min="0.0001" step="0.0001" @bind="line.Quantity" @bind:after="Invalidate" /></td>
+                            <td><input class="form-control form-control-sm" type="number" aria-label="@L["PromoUI:UnitPrice"]"
+                                       min="0" step="0.01" @bind="line.UnitPrice" @bind:after="Invalidate" /></td>
+                            <td>@LineAmount(line)</td>
+                            <td><button class="btn btn-outline-danger btn-sm" type="button" @onclick="() => RemoveLine(line)">@L["PromoUI:Remove"]</button></td>
+                        </tr>
+                    }
+                    @if (Order.Lines.Count == 0) { <tr><td colspan="7">@L["PromoUI:NoLines"]</td></tr> }
+                </TableBody>
+            </Table>
+            <label class="promo-check promo-sim-open">
+                <input class="form-check-input" type="checkbox" data-test-id="sim-include-open" @bind="Order.IncludeOpen" @bind:after="Invalidate" />
+                @L["PromoUI:IncludeOpen"]
+            </label>
+            <div class="promo-actions">
+                <button type="button" class="btn btn-primary btn-sm" data-test-id="sim-calculate" @onclick="CalculateAsync">@L["PromoUI:Calculate"]</button>
+                <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="Reset">@L["PromoUI:Reset"]</button>
+                <AuthorizeView Policy="@AbpDemoPermissions.SalesOrders.Create">
+                    <button type="button" class="btn btn-outline-success btn-sm" data-test-id="sim-save"
+                            disabled="@(Saved is not null)" @onclick="SaveAsync">@L["PromoUI:SaveOrder"]</button>
+                </AuthorizeView>
+            </div>
+            @if (Order.IncludeOpen) { <p class="promo-muted promo-sim-note">@L["PromoUI:SaveCompletedOnly"]</p> }
+        </fieldset>
+    </section>
+
+    @if (Saved is { } saved)
+    {
+        <Alert Color="Color.Success" Visible>
+            @L["PromoUI:OrderSaved", saved.Header.OrderNo]
+            <AuthorizeView Policy="@AbpDemoPermissions.SalesOrders.Default">
+                <a href="@($"sales-orders/{saved.Header.Id}")">@L["PromoUI:ViewDetails"]</a>
+            </AuthorizeView>
+        </Alert>
+        <section class="promo-card promo-content">
+            <PromoTotals Subtotal="saved.Header.SubTotal" Discount="saved.Header.DiscountTotal" Net="saved.Header.NetTotal" />
+            <PromoOrderLines Lines="saved.Lines" />
+        </section>
+    }
+
+    @if (Result is { } result)
+    {
+        <div class="promo-sim-results" data-test-id="sim-results">
+            <PromoTotals Subtotal="result.SubTotal" Discount="result.DiscountTotal" Net="result.NetTotal" TestId="sim-totals" />
+            <PromoSection TestId="sim-applied" Title="@L["PromoUI:Applied", result.Applied.Count]">
+                @if (result.Applied.Count == 0) { <p class="promo-empty">@L["PromoUI:NoApplied"]</p> }
+                @foreach (var item in result.Applied)
+                {
+                    <article class="promo-result-item" @key="item.ProgramId">
+                        <h3>@item.Code · @item.Description</h3>
+                        <p>@item.Explanation</p>
+                        <Table Narrow>
+                            <TableHeader><TableRow>
+                                <TableHeaderCell>@L["PromoUI:Tier"]</TableHeaderCell><TableHeaderCell>@L["PromoUI:Line"]</TableHeaderCell>
+                                <TableHeaderCell>@L["PromoUI:Times"]</TableHeaderCell><TableHeaderCell>@L["PromoUI:Discount"]</TableHeaderCell>
+                                <TableHeaderCell>@L["PromoUI:FreeItems"]</TableHeaderCell>
+                            </TableRow></TableHeader>
+                            <TableBody>
+                                @foreach (var award in item.Awards)
+                                {
+                                    <TableRow>
+                                        <TableRowCell>@award.BreakDescription</TableRowCell><TableRowCell>@award.LineIdx</TableRowCell>
+                                        <TableRowCell>@Number(award.Times)</TableRowCell><TableRowCell>@Money(award.Discount)</TableRowCell>
+                                        <TableRowCell>
+                                            @foreach (var gift in award.Gifts) { <div>@GiftLabel(result, gift)</div> }
+                                        </TableRowCell>
+                                    </TableRow>
+                                }
+                            </TableBody>
+                        </Table>
+                    </article>
+                }
+            </PromoSection>
+            <PromoSection TestId="sim-rejected" Title="@L["PromoUI:Rejected", result.Rejected.Count]">
+                @if (result.Rejected.Count == 0) { <p class="promo-empty">@L["PromoUI:NoRejected"]</p> }
+                @foreach (var item in result.Rejected)
+                {
+                    <article class="promo-result-item" @key="item.ProgramId">
+                        <h3>@item.Code · @item.Description</h3>
+                        <p>@item.Explanation <code>@item.Reason</code></p>
+                    </article>
+                }
+            </PromoSection>
+            <PromoSection Title="@L["PromoUI:ResultLines"]">
+                <PromoOrderLines Lines="result.Lines" />
+            </PromoSection>
+            @if (result.Warnings.Count > 0)
+            {
+                <PromoSection Title="@L["PromoUI:Warnings"]">
+                    <ul>@foreach (var warning in result.Warnings) { <li>@warning.ProgramCode · @warning.Message</li> }</ul>
+                </PromoSection>
+            }
+        </div>
+    }
+</div>

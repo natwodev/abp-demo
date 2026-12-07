@@ -5,6 +5,9 @@ public class AbpDemoMenus
     private const string Prefix = "AbpDemo";
     public const string Home = Prefix + ".Home";
 
-    //Add your menu items here...
+    public const string Promotions = Prefix + ".Promotions";
+    public const string PromotionPrograms = Promotions + ".Programs";
+    public const string PromotionSimulator = Promotions + ".Simulator";
+    public const string SalesOrders = Promotions + ".SalesOrders";
 
 }

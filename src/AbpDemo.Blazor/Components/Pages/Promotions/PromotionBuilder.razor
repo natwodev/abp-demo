@@ -1,0 +1,293 @@
+@page "/promotions/builder"
+@page "/promotions/builder/{Id:guid}"
+@attribute [Authorize(AbpDemoPermissions.Promotions.Default)]
+@inherits PromotionUiComponent
+
+<PageTitle>@L["PromoUI:BuilderTitle"]</PageTitle>
+<NavigationLock ConfirmExternalNavigation="Dirty" OnBeforeInternalNavigation="ConfirmNavigationAsync" />
+
+<div class="promo-page promo-builder">
+    <header class="promo-header">
+        <div>
+            <h1>@L["PromoUI:BuilderTitle"] @if (!string.IsNullOrWhiteSpace(Model?.Code)) { <span class="promo-document-code">· @Model.Code</span> }
+                @if (Model is not null && (!Saved || Dirty)) { <small class="promo-dirty" title="@L["PromoUI:Unsaved"]">(*)</small> }
+            </h1>
+        </div>
+        <div class="promo-actions promo-builder-actions">
+            <button id="promotion-save" type="button" class="btn btn-primary btn-sm" data-test-id="btn-save"
+                    title="Ctrl+S" disabled="@(!Editable || Busy)" @onclick="SaveAsync">@L["PromoUI:Save"]</button>
+            <button type="button" class="btn btn-outline-secondary btn-sm" data-test-id="btn-new"
+                    disabled="@(!CanCreate || Busy)" @onclick="NewAsync">@L["PromoUI:New"]</button>
+            <button type="button" class="btn btn-outline-secondary btn-sm" data-test-id="btn-duplicate"
+                    disabled="@(!Saved || !CanDuplicate || !CanCreate || Busy)" @onclick="Duplicate">@L["PromoUI:Duplicate"]</button>
+            <button type="button" class="btn btn-outline-danger btn-sm" data-test-id="btn-delete"
+                    disabled="@(!Saved || !IsOpen || !CanDelete || Busy)" @onclick="DeleteAsync">@L["PromoUI:Delete"]</button>
+            <button type="button" class="btn btn-outline-success btn-sm" data-test-id="btn-complete"
+                    title="@(Dirty ? L["PromoUI:SaveBeforeCompleting"].Value : null)"
+                    disabled="@(!Saved || !IsOpen || !CanComplete || Busy || Dirty)" @onclick="CompleteAsync">@L["PromoUI:Complete"]</button>
+            <button type="button" class="btn btn-outline-danger btn-sm" data-test-id="btn-cancel-program"
+                    disabled="@(Model?.Status != PromotionStatus.Completed || !CanCancel || Busy)" @onclick="CancelAsync">@L["PromoUI:CancelProgram"]</button>
+            <button type="button" class="btn btn-outline-primary btn-sm" data-test-id="btn-simulate"
+                    disabled="@(!CanSimulate || Busy)" @onclick="Simulate">@L["Menu:PromotionSimulator"]</button>
+            <a class="btn btn-outline-secondary btn-sm" href="promotions" data-test-id="btn-back">@L["PromoUI:Back"]</a>
+        </div>
+    </header>
+
+    @if (Error is not null) { <Alert Color="Color.Danger" Visible>@Error</Alert> }
+    @if (Notice is not null) { <Alert Color="Color.Info" Visible>@Notice</Alert> }
+    @if (Model is { } model)
+    {
+        @if (!Editable)
+        {
+            <Alert Color="Color.Warning" Visible>@(IsOpen ? L["PromoUI:LockedPermission"] : L["PromoUI:LockedStatus", Label(model.Status)])</Alert>
+        }
+        <div class="promo-builder-grid @(!SidebarOpen ? "promo-sidebar-hidden" : "")">
+            <aside class="promo-card promo-general">
+                <div class="promo-general-heading">
+                    @if (SidebarOpen) { <h2>@L["PromoUI:General"]</h2> }
+                    <button class="btn btn-outline-secondary btn-sm" type="button" data-test-id="btn-toggle-sidebar"
+                            aria-label="@L["PromoUI:ToggleSidebar"]" aria-expanded="@(SidebarOpen ? "true" : "false")" @onclick="() => SidebarOpen = !SidebarOpen">@(SidebarOpen ? "<<" : ">>")</button>
+                </div>
+                @if (SidebarOpen)
+                {
+                    <fieldset class="promo-fieldset promo-general-fields" disabled="@(!Editable || Busy)">
+                        <label>@L["PromoUI:ProgramCode"] *
+                            <input class="form-control form-control-sm" required maxlength="32" data-test-id="field-code"
+                                   @bind="model.Code" @bind:event="oninput" />
+                        </label>
+                        <div class="promo-status-field">
+                            <span>@L["PromoUI:Status"]</span>
+                            <span class="promo-status promo-status-@model.Status" data-test-id="status-badge">@Label(model.Status)</span>
+                        </div>
+                        <label>@L["PromoUI:ProgramName"] *
+                            <textarea class="form-control form-control-sm" rows="3" required maxlength="255" data-test-id="field-description"
+                                      @bind="model.Description" @bind:event="oninput"></textarea>
+                        </label>
+                        <label>@L["PromoUI:PromotionType"]
+                            <select @key="TypeSelectVersion" class="form-select form-select-sm" data-test-id="field-promotion-type"
+                                    @bind:get="model.PromotionType" @bind:set="ChangeTypeAsync">
+                                @foreach (var option in Enum.GetValues<PromotionType>()) { <option value="@option">@Label(option)</option> }
+                            </select>
+                        </label>
+                        <label>@L["PromoUI:PromoBy"]
+                            <select class="form-select form-select-sm" @bind="model.PromoBy" @bind:after="ReloadBudgetsAsync" data-test-id="field-promo-by">
+                                @foreach (var option in Enum.GetValues<PromoBy>()) { <option value="@option">@Label(option)</option> }
+                            </select>
+                        </label>
+                        <label>@L["PromoUI:BreakBy"]
+                            <select class="form-select form-select-sm" @bind="model.BreakBy" data-test-id="field-break-by">
+                                @foreach (var option in Enum.GetValues<BreakBy>()) { <option value="@option">@Label(option)</option> }
+                            </select>
+                        </label>
+                        <label>@L["PromoUI:FromDate"] *
+                            <input type="date" class="form-control form-control-sm" required data-test-id="field-start-date"
+                                   @bind="StartDate" @bind:after="StartDateChangedAsync" />
+                        </label>
+                        <div class="promo-end-date">
+                            <label for="promo-end-date">@L["PromoUI:ToDate"]</label>
+                            <div>
+                                <input class="form-check-input" type="checkbox" data-test-id="chk-promo-end-date" aria-label="@L["PromoUI:ToDate"]"
+                                       @bind="model.PromoEndDate" @bind:after="EndDateChanged" />
+                                <input id="promo-end-date" type="date" class="form-control form-control-sm" data-test-id="field-end-date"
+                                       disabled="@(!model.PromoEndDate)" min="@model.FromDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)"
+                                       @bind="model.ToDate" />
+                            </div>
+                        </div>
+                        <label>@L["PromoUI:ExclusivityGroup"]
+                            <input class="form-control form-control-sm" maxlength="64" aria-describedby="exclusivity-help" @bind="model.ExclusivityGroupCode" @bind:event="oninput" />
+                            <small id="exclusivity-help" class="promo-muted">@L["PromoUI:ExclusivityHelp"]</small>
+                        </label>
+                        <label class="promo-check"><input class="form-check-input" type="checkbox" @bind="model.AllowInSuggestions" /> @L["PromoUI:AllowSuggestions"]</label>
+                        <label>@L["PromoUI:SuggestionType"]
+                            <select class="form-select form-select-sm" @bind="model.SuggestionThresholdType" @bind:after="SuggestionTypeChanged">
+                                <option value="">@L["PromoUI:None"]</option>
+                                @foreach (var option in Enum.GetValues<ThresholdType>()) { <option value="@option">@Label(option)</option> }
+                            </select>
+                        </label>
+                        <label>@L["PromoUI:ThresholdValue"]
+                            <input class="form-control form-control-sm" type="number" min="0" step="0.0001" @bind="model.SuggestionThresholdValue"
+                                   disabled="@(model.SuggestionThresholdType is null or ThresholdType.Never)" />
+                        </label>
+                    </fieldset>
+                }
+            </aside>
+
+            <main class="promo-builder-main">
+                <div class="promo-builder-top">
+                    <section class="promo-card promo-content" data-test-id="panel-dimensions">
+                        <h2>@L["PromoUI:Dimensions"]</h2>
+                        <div class="promo-actions">
+                            @foreach (var dimension in Dimensions)
+                            {
+                                var enabled = EnabledDimensions.Contains(dimension.Code);
+                                <button class="promo-chip @(enabled ? "promo-chip-active" : "")" type="button" data-test-id="@($"chip-{dimension.Code}")"
+                                        aria-pressed="@(enabled ? "true" : "false")" disabled="@(!Editable || Busy)" @onclick="() => ToggleDimensionAsync(dimension)">@dimension.Name</button>
+                            }
+                        </div>
+                    </section>
+                    <section class="promo-card promo-content" data-test-id="panel-presets">
+                        <h2>@L["PromoUI:Presets", Presets.Count]</h2>
+                        <div class="promo-actions">
+                            <button class="btn btn-outline-primary btn-sm" type="button" data-test-id="btn-select-preset"
+                                    disabled="@(!Editable || Busy)" @onclick="() => ShowPresets = true">@L["PromoUI:Choose"]</button>
+                            <button class="btn btn-outline-secondary btn-sm" type="button" data-test-id="btn-save-preset"
+                                    disabled="@(!Editable || !CanPresets || Busy)" @onclick="OpenSavePreset">@L["PromoUI:SavePreset"]</button>
+                        </div>
+                    </section>
+                </div>
+
+                <PromoSection TestId="section-rule-builder" Title="@L["PromoUI:Rules"]">
+                    <PromotionRuleBuilder Root="Root" RootChanged="ReplaceRootAsync" Dimensions="Dimensions" EnabledDimensions="EnabledDimensions"
+                                          Units="Units" Products="Products" Issues="Issues" Changed="ValidateRulesAsync" ReadOnly="@(!Editable || Busy)" />
+                </PromoSection>
+                <PromoSection TestId="section-limits" Title="@L["PromoUI:Limits"]">
+                    <fieldset class="promo-fieldset promo-limit-fields" disabled="@(!Editable || Busy)">
+                        <div class="promo-check-grid">
+                            <label class="promo-check"><input class="form-check-input" type="checkbox" @bind="model.AutoAddFreeItem" /> @L["PromoUI:AutoGifts"]</label>
+                            <label class="promo-check"><input class="form-check-input" type="checkbox" @bind="model.DeductDiscountedAmountOfQuantity" /> @L["PromoUI:Deduct"]</label>
+                            <label class="promo-check"><input class="form-check-input" type="checkbox" @bind="model.ApplyOnlyThisPromo" /> @L["PromoUI:OnlyThis"]</label>
+                            <label class="promo-check"><input class="form-check-input" type="checkbox" @bind="model.FirstOrderByCustomer" /> @L["PromoUI:FirstCustomer"]</label>
+                            <label class="promo-check"><input class="form-check-input" type="checkbox" @bind="model.FirstOrderByPromoProgram" /> @L["PromoUI:FirstProgram"]</label>
+                            <label class="promo-check"><input class="form-check-input" type="checkbox" @bind="model.PopupToSelectFreeItem" /> @L["PromoUI:GiftPopup"]</label>
+                        </div>
+                        <div>
+                            <div class="promo-field-caption">@L["PromoUI:Exclusions"]</div>
+                            <div class="promo-actions">
+                                @foreach (var id in model.ExcludedPromotionIds)
+                                {
+                                    var option = Exclusions.FirstOrDefault(x => x.Id == id);
+                                    <span class="promo-chip promo-value-tag">@(option is null ? id.ToString() : $"{option.Code} · {option.Name}")
+                                        <button type="button" class="promo-tag-remove" aria-label="@L["PromoUI:Remove"]" @onclick="() => model.ExcludedPromotionIds.Remove(id)">×</button>
+                                    </span>
+                                }
+                                <button class="btn btn-outline-primary btn-sm" type="button" @onclick="() => ShowExclusions = true">@L["PromoUI:Choose"]</button>
+                            </div>
+                        </div>
+                        <div class="promo-actions">
+                            <label>@L["PromoUI:Priority"]
+                                <input class="form-control form-control-sm" type="number" @bind="model.PromoPriorityOrder" />
+                            </label>
+                            <label>@L["PromoUI:SelectionMode"]
+                                <select class="form-select form-select-sm" @bind="model.SelectionMode">
+                                    @foreach (var option in Enum.GetValues<SelectionMode>()) { <option value="@option">@Label(option)</option> }
+                                </select>
+                            </label>
+                        </div>
+                    </fieldset>
+                </PromoSection>
+                <PromoSection TestId="section-breaks" Title="@L["PromoUI:Breaks"]">
+                    <PromotionBreaks @key="model" Breaks="model.Breaks" Products="Products" Budgets="Budgets" PromoBy="model.PromoBy"
+                                     ReadOnly="@(!Editable || Busy)" Changed="Refresh" />
+                </PromoSection>
+                <PromoSection TestId="section-json-preview" Title="@L["PromoUI:JsonPreview"]" InitiallyCollapsed="true">
+                    <pre class="promo-json" data-test-id="json-preview">@PreviewJson()</pre>
+                </PromoSection>
+            </main>
+        </div>
+
+        @if (Saved)
+        {
+            <div class="promo-audit">
+                <PromoSection TestId="section-comments" Title="@L["PromoUI:Comments"]">
+                    @if (CanComment)
+                    {
+                        <div class="promo-comment-entry">
+                            <label>@L["PromoUI:CommentText"]
+                                <textarea class="form-control" rows="2" maxlength="2000" @bind="CommentText" @bind:event="oninput" disabled="@Busy"></textarea>
+                            </label>
+                            <button type="button" class="btn btn-primary btn-sm" disabled="@(Busy || string.IsNullOrWhiteSpace(CommentText))"
+                                    @onclick="AddCommentAsync">@L["PromoUI:AddComment"]</button>
+                        </div>
+                    }
+                    @if (Comments.Count == 0) { <p class="promo-empty">@L["PromoUI:NoComments"]</p> }
+                    @foreach (var comment in Comments)
+                    {
+                        <article class="promo-comment">
+                            <strong>@Actor(comment.CreatorName, comment.CreatorId)</strong> <time class="promo-muted">@Stamp(comment.CreationTime)</time>
+                            <p>@comment.Text</p>
+                        </article>
+                    }
+                </PromoSection>
+                <PromoSection TestId="section-history" Title="@L["PromoUI:History"]">
+                    @if (History.Count == 0) { <p class="promo-empty">@L["PromoUI:NoResults"]</p> }
+                    @foreach (var entry in History)
+                    {
+                        <article class="promo-history-row">
+                            <strong>@Label(entry.Action)</strong>
+                            <span>@Actor(entry.CreatorName, entry.CreatorId)</span><time class="promo-muted">@Stamp(entry.CreationTime)</time>
+                            @if (!string.IsNullOrEmpty(entry.Note)) { <small>@entry.Note</small> }
+                        </article>
+                    }
+                </PromoSection>
+            </div>
+        }
+
+        @if (ShowExclusions)
+        {
+            <PromoPicker Title="@L["PromoUI:Exclusions"]" Rows="Exclusions"
+                         InitialSelection="@(Model.ExcludedPromotionIds.Select(x => x.ToString()).ToList())"
+                         Cancel="CloseExclusions" Confirm="ApplyExclusions" />
+        }
+        @if (ShowPresets)
+        {
+            <Modal Visible="true" Closing="ClosePresetList">
+                <ModalContent Centered Size="ModalSize.Large">
+                    <ModalHeader><ModalTitle>@L["PromoUI:Presets", Presets.Count]</ModalTitle><CloseButton Clicked="HidePresets" /></ModalHeader>
+                    <ModalBody>
+                        <Table Narrow>
+                            <TableHeader><TableRow>
+                                <TableHeaderCell>@L["PromoUI:Name"]</TableHeaderCell><TableHeaderCell>@L["PromoUI:Description"]</TableHeaderCell>
+                                <TableHeaderCell>@L["PromoUI:PromotionType"]</TableHeaderCell><TableHeaderCell>@L["PromoUI:CreatedDate"]</TableHeaderCell>
+                                <TableHeaderCell>@L["PromoUI:Actions"]</TableHeaderCell>
+                            </TableRow></TableHeader>
+                            <TableBody>
+                                @foreach (var preset in Presets)
+                                {
+                                    <TableRow @key="preset.Id">
+                                        <TableRowCell>@preset.Name</TableRowCell><TableRowCell>@preset.Description</TableRowCell>
+                                        <TableRowCell>@Label(preset.PromotionType)</TableRowCell><TableRowCell>@Stamp(preset.CreationTime)</TableRowCell>
+                                        <TableRowCell>
+                                            <div class="promo-actions">
+                                                <Button Size="Size.Small" Color="Color.Primary" Disabled="Busy" Clicked="() => ApplyPresetAsync(preset)">@L["PromoUI:Apply"]</Button>
+                                                @if (CanPresets)
+                                                {
+                                                    <Button Size="Size.Small" Color="Color.Danger" Outline Disabled="Busy" Clicked="() => DeletePresetAsync(preset)">@L["PromoUI:Delete"]</Button>
+                                                }
+                                            </div>
+                                        </TableRowCell>
+                                    </TableRow>
+                                }
+                                @if (Presets.Count == 0) { <tr><td colspan="5">@L["PromoUI:NoResults"]</td></tr> }
+                            </TableBody>
+                        </Table>
+                    </ModalBody>
+                    <ModalFooter><Button Color="Color.Secondary" Clicked="HidePresets">@L["PromoUI:Close"]</Button></ModalFooter>
+                </ModalContent>
+            </Modal>
+        }
+        @if (ShowSavePreset)
+        {
+            <Modal Visible="true" Closing="CloseSavePreset">
+                <ModalContent Centered>
+                    <ModalHeader><ModalTitle>@L["PromoUI:SavePreset"]</ModalTitle><CloseButton Clicked="HideSavePreset" /></ModalHeader>
+                    <ModalBody>
+                        <div class="promo-general-fields">
+                            @if (Error is not null) { <Alert Color="Color.Danger" Visible>@Error</Alert> }
+                            <label>@L["PromoUI:Name"] * <input class="form-control" maxlength="128" @bind="PresetName" @bind:event="oninput" /></label>
+                            <label>@L["PromoUI:Description"] <textarea class="form-control" rows="3" maxlength="500" @bind="PresetDescription"></textarea></label>
+                            <label class="promo-check"><input class="form-check-input" type="checkbox" @bind="PresetShared" /> @L["PromoUI:Shared"]</label>
+                        </div>
+                    </ModalBody>
+                    <ModalFooter>
+                        <Button Color="Color.Secondary" Clicked="HideSavePreset">@L["PromoUI:Close"]</Button>
+                        <Button Color="Color.Primary" Disabled="@(Busy || string.IsNullOrWhiteSpace(PresetName))" Clicked="SavePresetAsync">@L["PromoUI:Save"]</Button>
+                    </ModalFooter>
+                </ModalContent>
+            </Modal>
+        }
+    }
+    else if (Busy)
+    {
+        <p role="status">@L["PromoUI:Loading"]</p>
+    }
+</div>

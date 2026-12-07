@@ -26,6 +26,10 @@ public interface ISalesOrderAppService : IApplicationService
 public class SalesOrderInput
 {
     public Guid CustomerId { get; set; }
+    /// <summary>Trống: lấy loại đơn mặc định.</summary>
+    public Guid? OrderTypeId { get; set; }
+    /// <summary>Nhà phân phối; trống: lấy của khách hàng. Khác nhà phân phối của khách thì bị từ chối.</summary>
+    public Guid? CompanyId { get; set; }
     public DateOnly OrderDate { get; set; }
     public TimeOnly? OrderTime { get; set; }
     public Guid? PromotionChannelId { get; set; }
@@ -52,7 +56,11 @@ public class SalesOrderListInput : PagedResultRequestDto
 }
 
 public sealed record SalesOrderListItemDto(Guid Id, string OrderNo, DateOnly OrderDate, Guid CustomerId,
-    string CustomerName, decimal SubTotal, decimal DiscountTotal, decimal NetTotal, SalesOrderStatus Status, string? Channel = null);
+    string CustomerName, decimal SubTotal, decimal DiscountTotal, decimal NetTotal, SalesOrderStatus Status, string? Channel = null)
+{
+    public string? OrderType { get; init; }
+    public string? Company { get; init; }
+}
 
 public sealed record SalesOrderLineDto(Guid? Id, int Idx, Guid ProductId, string ProductCode, string ProductName,
     Guid UomId, string UomCode, decimal Quantity, decimal UnitPrice, decimal Amount, decimal Discount,
@@ -67,6 +75,9 @@ public sealed record SalesOrderDetailDto(SalesOrderListItemDto Header, TimeOnly?
     IReadOnlyList<SalesOrderLineDto> Lines, IReadOnlyList<SalesOrderDiscountDto> Discounts, IReadOnlyList<SalesOrderLogDto> Logs)
 {
     public string? ConcurrencyStamp { get; init; }
+    public Guid? OrderTypeId { get; init; }
+    /// <summary>Đơn thuộc loại không tính khuyến mãi.</summary>
+    public bool PromotionSkipped { get; init; }
     public IReadOnlyList<SalesOrderGiftSelectionDto> GiftSelections { get; init; } = [];
     public IReadOnlyList<PromotionAppliedDto> Applied { get; init; } = [];
     public IReadOnlyList<PromotionRejectedDto> Rejected { get; init; } = [];

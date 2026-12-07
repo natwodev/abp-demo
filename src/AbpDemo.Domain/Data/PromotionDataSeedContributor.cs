@@ -29,6 +29,7 @@ public class PromotionDataSeedContributor(IServiceProvider services, IUnitOfWork
         if (context.TenantId.HasValue || services.GetService<IRepository<UnitOfMeasure, Guid>>() is null)
             return;
 
+        await SeedOrderTypesAsync();
         await SeedProductsAsync();
         await SeedDistributionAsync();
         await SeedBudgetsAsync();
@@ -45,6 +46,26 @@ public class PromotionDataSeedContributor(IServiceProvider services, IUnitOfWork
         await unitOfWork.Current!.SaveChangesAsync();
         await SeedProgramsAsync();
     }
+
+    // Chỉ tạo một lần: người dùng được đổi hoặc xoá dữ liệu mẫu ở màn Danh mục mà lần chạy sau không tạo lại.
+    private async Task SeedOnceAsync(string marker, Func<Task<bool>> alreadySeeded, Func<Task> seed)
+    {
+        var settings = services.GetRequiredService<ISettingManager>();
+        if (await settings.GetOrNullGlobalAsync(marker, false) == "1")
+            return;
+        if (!await alreadySeeded())
+            await seed();
+        await settings.SetGlobalAsync(marker, "1");
+    }
+
+    private Task SeedOrderTypesAsync() => SeedOnceAsync(AbpDemoSettingDefinitionProvider.SampleOrderTypeSeed,
+        () => Repo<OrderType>().AnyAsync(x => true), async () =>
+        {
+            await Insert(new OrderType(Id<OrderType>("BH"))
+                { Code = "BH", Name = "Đơn bán hàng", ApplyPromotion = true, IsDefault = true });
+            await Insert(new OrderType(Id<OrderType>("MAU"))
+                { Code = "MAU", Name = "Đơn hàng mẫu", ApplyPromotion = false });
+        });
 
     private async Task SeedProductsAsync()
     {
@@ -136,6 +157,16 @@ public class PromotionDataSeedContributor(IServiceProvider services, IUnitOfWork
         foreach (var (code, name) in new (string, string)[] { ("VIP", "Khách hàng thân thiết"), ("TET", "Khách hàng Tết") })
             await Insert(new CustomerGroup(Id<CustomerGroup>(code)) { Code = code, Name = name });
 
+        // Bản cài cũ đã có sẵn dữ liệu này; từ nay người dùng tự quản lý ở màn Danh mục.
+        await SeedOnceAsync(AbpDemoSettingDefinitionProvider.SampleDistributorSeed, () =>
+        {
+            var sampleIds = new[] { "NPP1", "NPP2", "NPP3" }.Select(Id<Company>).ToArray();
+            return Repo<Company>().AnyAsync(x => sampleIds.Contains(x.Id));
+        }, SeedDistributorsAsync);
+    }
+
+    private async Task SeedDistributorsAsync()
+    {
         var regions = new[]
         {
             ("NAM", "Nhà phân phối Sài Gòn", new[] { "HCM", "CT", "DONGNAI" }),

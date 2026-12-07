@@ -171,6 +171,42 @@ namespace AbpDemo.Migrations
                     b.ToTable("AppCustomerGroupItem", (string)null);
                 });
 
+            modelBuilder.Entity("AbpDemo.Catalog.OrderType", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("ApplyPromotion")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsDefault")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Code")
+                        .IsUnique();
+
+                    b.HasIndex("IsDefault")
+                        .IsUnique()
+                        .HasFilter("\"IsDefault\" = TRUE");
+
+                    b.ToTable("AppOrderType", (string)null);
+                });
+
             modelBuilder.Entity("AbpDemo.Catalog.Product", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1372,6 +1408,9 @@ namespace AbpDemo.Migrations
                     b.Property<TimeOnly?>("OrderTime")
                         .HasColumnType("time without time zone");
 
+                    b.Property<Guid?>("OrderTypeId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid?>("PromotionChannelId")
                         .HasColumnType("uuid");
 
@@ -1396,6 +1435,8 @@ namespace AbpDemo.Migrations
 
                     b.HasIndex("OrderNo")
                         .IsUnique();
+
+                    b.HasIndex("OrderTypeId");
 
                     b.HasIndex("PromotionChannelId");
 
@@ -3835,6 +3876,11 @@ namespace AbpDemo.Migrations
                         .HasForeignKey("CustomerId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("AbpDemo.Catalog.OrderType", null)
+                        .WithMany()
+                        .HasForeignKey("OrderTypeId")
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("AbpDemo.Catalog.PromotionChannel", null)
                         .WithMany()

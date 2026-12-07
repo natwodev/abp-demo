@@ -50,7 +50,19 @@ public partial class SalesOrderEditor
     private IReadOnlyList<SalesOrderGiftGroupDto>? GiftDialog { get; set; }
     private Dictionary<(Guid BreakId, int? LineIdx), HashSet<Guid>> GiftSelection { get; set; } = [];
 
-    private bool Valid => Customer is not null && Input.CustomerId != Guid.Empty && OrderDate.HasValue && Input.Lines.Count > 0 &&
+    private SalesOrderTypeDto? SelectedType => Lookups.OrderTypes.FirstOrDefault(x => x.Id == Input.OrderTypeId);
+    private bool PromotionSkipped => IsDraft ? SelectedType is { ApplyPromotion: false } : Detail?.PromotionSkipped == true;
+    // Loại đã ngừng dùng chỉ còn hiện ở đơn đang mang nó.
+    private IReadOnlyList<PromotionLookupDto> OrderTypeOptions => Lookups.OrderTypes
+        .Where(x => x.IsActive || x.Id == Input.OrderTypeId || x.Id == Detail?.OrderTypeId)
+        .Select(x => new PromotionLookupDto(x.Id, x.Code, x.IsActive ? x.Name : L["SO:InactiveType", x.Name].Value)).ToList();
+    private IReadOnlyList<PromotionLookupDto> CompanyCustomers =>
+        Lookups.Customers.Where(x => x.ParentId == Input.CompanyId).ToList();
+    private bool CustomerLocked => Input.OrderTypeId is null || Input.CompanyId is null;
+    private string? CustomerHint => Input.CompanyId is null ? L["SO:ChooseDistributorFirst"].Value
+        : Input.OrderTypeId is null ? L["SO:ChooseOrderTypeFirst"].Value : null;
+
+    private bool Valid => !CustomerLocked && Customer is not null && Input.CustomerId != Guid.Empty && OrderDate.HasValue && Input.Lines.Count > 0 &&
         Input.Lines.All(x => Units(x.ProductId).Any(y => y.Id == x.UomId) &&
             Fits(x.Quantity, 4) && x.Quantity > 0 && Fits(x.UnitPrice ?? 0, 2) && x.UnitPrice is not < 0);
     private decimal Subtotal => Preview?.Simulation.SubTotal ?? (IsDraft
@@ -92,22 +104,36 @@ public partial class SalesOrderEditor
                 await OpenDetailAsync(order);
             else
             {
-                Input = new() { OrderTime = TimeOnly.FromDateTime(DateTime.Now), Lines = [new() { Quantity = 1 }] };
+                Input = new()
+                {
+                    OrderTypeId = DefaultTypeId, OrderTime = TimeOnly.FromDateTime(DateTime.Now), Lines = [new() { Quantity = 1 }]
+                };
                 OrderDate = DateOnly.FromDateTime(DateTime.Today);
                 Choices = [];
             }
             ready = Id == id && !disposed;
         });
         if (Ready && IsDraft)
+        {
             await RefreshAsync();
+            if (Detail is { } draft && Input.CompanyId != draft.CompanyId)
+                Notice ??= L["SO:CustomerMoved"];
+        }
     }
+
+    private Guid? DefaultTypeId => Lookups.OrderTypes.FirstOrDefault(x => x.IsDefault)?.Id;
 
     private async Task OpenDetailAsync(SalesOrderDetailDto order)
     {
         Detail = order;
         var customerId = order.Header.CustomerId;
+        var draft = order.Header.Status == SalesOrderStatus.Draft;
         Input = new()
         {
+            // Đơn nháp lập trước khi có loại đơn thì nhận loại mặc định khi mở ra sửa.
+            OrderTypeId = order.OrderTypeId ?? (draft ? DefaultTypeId : null),
+            // Máy chủ luôn lưu theo nhà phân phối hiện tại của khách, nên đơn nháp hiện đúng giá trị đó.
+            CompanyId = (draft ? Lookups.Customers.FirstOrDefault(x => x.Id == customerId)?.ParentId : null) ?? order.CompanyId,
             CustomerId = customerId, OrderDate = order.Header.OrderDate, OrderTime = order.OrderTime,
             PromotionChannelId = order.PromotionChannelId, WarehouseLocationId = order.WarehouseLocationId,
             Note = order.Note, Lines = order.Lines.Where(x => !x.IsFreeItem).Select(x => new SalesOrderLineInput
@@ -118,6 +144,19 @@ public partial class SalesOrderEditor
         OrderDate = Input.OrderDate;
         Choices = order.GiftSelections;
         Customer = await RequestAsync(() => Orders.GetEditorCustomerAsync(customerId));
+    }
+
+    private Task ChangeOrderTypeAsync(Guid? id)
+    {
+        Input.OrderTypeId = id;
+        Choices = [];
+        return RefreshAsync();
+    }
+
+    private Task ChangeCompanyAsync(Guid? id)
+    {
+        Input.CompanyId = id;
+        return CompanyCustomers.Any(x => x.Id == Input.CustomerId) ? RefreshAsync() : ChangeCustomerAsync(null);
     }
 
     private async Task ChangeCustomerAsync(Guid? value)
@@ -285,7 +324,8 @@ public partial class SalesOrderEditor
     {
         Order = new()
         {
-            CustomerId = Input.CustomerId, OrderDate = OrderDate.GetValueOrDefault(), OrderTime = Input.OrderTime,
+            CustomerId = Input.CustomerId, OrderTypeId = Input.OrderTypeId, CompanyId = Input.CompanyId,
+            OrderDate = OrderDate.GetValueOrDefault(), OrderTime = Input.OrderTime,
             PromotionChannelId = Input.PromotionChannelId, WarehouseLocationId = Input.WarehouseLocationId,
             Note = Input.Note, Lines = Input.Lines.Select(x => new SalesOrderLineInput
             {

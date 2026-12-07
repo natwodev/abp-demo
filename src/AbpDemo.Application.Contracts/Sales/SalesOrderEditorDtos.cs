@@ -7,7 +7,13 @@ namespace AbpDemo.Sales;
 
 public sealed record SalesOrderEditorLookupsDto(IReadOnlyList<PromotionLookupDto> Customers,
     IReadOnlyList<PromotionLookupDto> Products, IReadOnlyList<PromotionLookupDto> Channels,
-    IReadOnlyDictionary<Guid, IReadOnlyList<PromotionLookupDto>> Units);
+    IReadOnlyDictionary<Guid, IReadOnlyList<PromotionLookupDto>> Units)
+{
+    public IReadOnlyList<SalesOrderTypeDto> OrderTypes { get; init; } = [];
+    public IReadOnlyList<PromotionLookupDto> Companies { get; init; } = [];
+}
+
+public sealed record SalesOrderTypeDto(Guid Id, string Code, string Name, bool ApplyPromotion, bool IsDefault, bool IsActive);
 
 public sealed record SalesOrderCustomerDto(string Name, string Company, string? SalesPerson, string CustomerClass,
     string SalesChannel, string Territory, string? Address, IReadOnlyList<PromotionLookupDto> Locations,

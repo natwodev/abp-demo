@@ -4,7 +4,7 @@
     <input class="form-control form-control-sm" type="search" autocomplete="off" role="combobox"
            aria-label="@Label" aria-expanded="@Open.ToString().ToLowerInvariant()" aria-controls="@ListId"
            aria-activedescendant="@(Open && Active >= 0 ? OptionId(Active) : null)" aria-autocomplete="list"
-           placeholder="@L["PromoUI:Search"]" data-test-id="@TestId" disabled="@Disabled" value="@Text"
+           placeholder="@(Placeholder ?? L["PromoUI:Search"])" data-test-id="@TestId" disabled="@Disabled" value="@Text"
            @onfocus="Focus" @onblur="Close" @oninput="Search" @onkeydown="KeyAsync" />
     @if (Open)
     {
@@ -37,6 +37,7 @@
     [Parameter] public string? TestId { get; set; }
     [Parameter] public bool Disabled { get; set; }
     [Parameter] public string? Fallback { get; set; }
+    [Parameter] public string? Placeholder { get; set; }
 
     private readonly string ListId = $"so-lookup-{Guid.NewGuid():N}";
     private string Text { get; set; } = "";

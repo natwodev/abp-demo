@@ -4,6 +4,18 @@ using Volo.Abp.Domain.Entities.Auditing;
 
 namespace AbpDemo.Catalog;
 
+public class OrderType(Guid id) : Entity<Guid>(id)
+{
+    public const int MaxCodeLength = 32;
+    public const int MaxNameLength = 128;
+
+    public string Code { get; set; } = "";
+    public string Name { get; set; } = "";
+    public bool ApplyPromotion { get; set; } = true;
+    public bool IsDefault { get; set; }
+    public bool IsActive { get; set; } = true;
+}
+
 public class UnitOfMeasure(Guid id) : Entity<Guid>(id)
 {
     public string Code { get; set; } = "";

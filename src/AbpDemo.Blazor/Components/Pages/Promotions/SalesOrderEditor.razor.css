@@ -33,6 +33,7 @@
 .so-program .promo-calculation { font-size: .81rem; }
 .so-gift-banner { padding: .55rem .65rem; background: #e9f3ff; color: #1c4977; border-radius: .4rem; font-size: .84rem; }
 .so-warning { font-size: .8rem; }
+.so-no-promo { padding: .55rem .65rem; background: var(--promo-soft); border-radius: .4rem; font-size: .86rem; }
 .so-gift-options { margin-bottom: .75rem; }
 .so-gift-options legend { font-size: 1rem; font-weight: 650; margin: 0; }
 .so-gift-options p { font-size: .86rem; margin: 0 0 .4rem; }

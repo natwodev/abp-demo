@@ -37,6 +37,7 @@
                 <thead>
                     <tr>
                         <th scope="col">@L["PromoUI:OrderNo"]</th><th scope="col">@L["PromoUI:OrderDate"]</th>
+                        <th scope="col">@L["SO:OrderTypeShort"]</th><th scope="col">@L["SO:Distributor"]</th>
                         <th scope="col">@L["PromoUI:Customer"]</th><th scope="col">@L["SO:Channel"]</th>
                         <th scope="col" class="so-number">@L["PromoUI:Subtotal"]</th>
                         <th scope="col" class="so-number">@L["PromoUI:Discount"]</th>
@@ -49,13 +50,14 @@
                     {
                         <tr @key="item.Id">
                             <td><a href="@($"sales-orders/{item.Id}")">@item.OrderNo</a></td>
-                            <td>@Date(item.OrderDate)</td><td>@item.CustomerName</td><td>@(item.Channel ?? "—")</td>
+                            <td>@Date(item.OrderDate)</td><td>@(item.OrderType ?? "—")</td><td>@(item.Company ?? "—")</td>
+                            <td>@item.CustomerName</td><td>@(item.Channel ?? "—")</td>
                             <td class="so-number">@Money(item.SubTotal)</td><td class="so-number">@Money(item.DiscountTotal)</td>
                             <td class="so-number"><strong>@Money(item.NetTotal)</strong></td>
                             <td><span data-test-id="so-status" class="promo-status promo-status-@item.Status">@Label(item.Status)</span></td>
                         </tr>
                     }
-                    @if (Items.Count == 0) { <tr><td colspan="8">@L[Busy ? "PromoUI:Loading" : "PromoUI:NoResults"]</td></tr> }
+                    @if (Items.Count == 0) { <tr><td colspan="10">@L[Busy ? "PromoUI:Loading" : "PromoUI:NoResults"]</td></tr> }
                 </tbody>
             </table>
         </div>

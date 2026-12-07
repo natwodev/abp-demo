@@ -12,6 +12,15 @@ internal static class PromotionModelConfiguration
 {
     public static void ConfigurePromotions(this ModelBuilder builder)
     {
+        Table<OrderType>(builder, "OrderType", b =>
+        {
+            b.Property(x => x.Code).HasMaxLength(OrderType.MaxCodeLength).IsRequired();
+            b.Property(x => x.Name).HasMaxLength(OrderType.MaxNameLength).IsRequired();
+            b.HasIndex(x => x.Code).IsUnique();
+            // Cơ sở dữ liệu không cho phép hai loại đơn cùng làm mặc định.
+            b.HasIndex(x => x.IsDefault).IsUnique().HasFilter("\"IsDefault\" = TRUE");
+        });
+
         Table<UnitOfMeasure>(builder, "UnitOfMeasure", b =>
         {
             b.Property(x => x.Code).HasMaxLength(32).IsRequired();
@@ -322,6 +331,7 @@ internal static class PromotionModelConfiguration
             b.HasIndex(x => x.OrderNo).IsUnique();
             b.HasIndex(x => new { x.CustomerId, x.Status });
             b.HasOne<Customer>().WithMany().HasForeignKey(x => x.CustomerId).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<OrderType>().WithMany().HasForeignKey(x => x.OrderTypeId).OnDelete(DeleteBehavior.Restrict);
             b.HasOne<PromotionChannel>().WithMany().HasForeignKey(x => x.PromotionChannelId).OnDelete(DeleteBehavior.Restrict);
             b.HasOne<Company>().WithMany().HasForeignKey(x => x.CompanyId).OnDelete(DeleteBehavior.Restrict);
             b.HasOne<SalesPerson>().WithMany().HasForeignKey(x => x.SalesPersonId).OnDelete(DeleteBehavior.Restrict);

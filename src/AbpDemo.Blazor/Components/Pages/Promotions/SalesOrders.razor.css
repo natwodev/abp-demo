@@ -1,6 +1,7 @@
 .so-page .promo-status-Draft { background: #fcebc2; color: #684600; }
 .so-table-wrap { max-width: 100%; overflow-x: auto; }
-.so-list { min-width: 47rem; }
-.so-list th:first-child { width: 16%; }
-.so-list th:nth-child(3) { width: 20%; }
+.so-list { min-width: 56rem; }
+/* Mười cột: chữ chỉ xuống dòng ở ranh giới từ; ngày, tiền và trạng thái giữ trên một dòng. */
+.so-page .so-list :is(th, td) { overflow-wrap: normal; padding-inline: .3rem; }
+.so-page .so-list td:is(:nth-child(2), .so-number, :last-child) { white-space: nowrap; }
 .so-list .so-number { text-align: end; font-variant-numeric: tabular-nums; }

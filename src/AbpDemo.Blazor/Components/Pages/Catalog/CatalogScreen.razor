@@ -1,0 +1,97 @@
+@inherits AbpDemoComponentBase
+
+<PageTitle>@Title</PageTitle>
+<div class="promo-page">
+    <header class="promo-header">
+        <h1>@Title</h1>
+        @if (Page.CanCreate)
+        {
+            <div class="promo-actions">
+                <button type="button" class="btn btn-primary btn-sm" disabled="@Page.IsBusy" data-test-id="catalog-new"
+                        @onclick="EventCallback.Factory.Create(Page, Page.Add)">@L["CatalogUI:Add"]</button>
+            </div>
+        }
+    </header>
+    @if (Page.Failure is not null && !Page.Editing)
+    {
+        <div class="alert alert-danger" role="alert" data-test-id="catalog-error">@Page.Failure</div>
+    }
+    @if (Page.Notice is not null) { <div class="alert alert-success" role="status">@Page.Notice</div> }
+    <section class="promo-card promo-content">
+        <form class="promo-filters" @onsubmit="EventCallback.Factory.Create<EventArgs>(Page, () => Page.LoadAsync(0))"
+              @onsubmit:preventDefault>
+            <label>@L["PromoUI:Search"]
+                <input type="search" class="form-control form-control-sm" placeholder="@L["CatalogUI:SearchHint"]"
+                       data-test-id="catalog-search" value="@Page.Search"
+                       @oninput="EventCallback.Factory.Create<ChangeEventArgs>(Page, args => Page.Search = args.Value?.ToString())" />
+            </label>
+            <button type="submit" class="btn btn-outline-primary btn-sm" disabled="@Page.IsBusy">@L["PromoUI:Search"]</button>
+        </form>
+        <div class="promo-table-wrap" data-test-id="catalog-grid">
+            <table class="table table-sm table-hover catalog-grid @GridClass">
+                <thead><tr>
+                    @Head
+                    <th scope="col" class="catalog-actions">@L["PromoUI:Actions"]</th>
+                </tr></thead>
+                <tbody>
+                    @Rows
+                    @if (Page.Total == 0)
+                    {
+                        <tr><td colspan="@Columns">@L[Page.IsBusy ? "PromoUI:Loading" : "PromoUI:NoResults"]</td></tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <PromoPager Total="Page.Total" Skip="Page.Skip" Size="CatalogPageBase.PageSize" Disabled="Page.IsBusy"
+                    Go="EventCallback.Factory.Create<int>(Page, Page.LoadAsync)" />
+    </section>
+</div>
+
+@if (Page.Editing)
+{
+    <Modal Visible="true" Closing="OnClosingAsync" Class="promo-import-window">
+        <ModalContent Centered Size="ModalSize.Large" Class="promo-import-modal">
+            <ModalHeader>
+                <ModalTitle>@(Page.IsNew ? NewTitle : EditTitle)</ModalTitle>
+                <CloseButton Disabled="Page.IsBusy" Clicked="EventCallback.Factory.Create(Page, Page.CloseForm)" />
+            </ModalHeader>
+            <ModalBody>
+                <form id="catalog-form" class="promo-import-form" data-test-id="catalog-dialog"
+                      @onsubmit="EventCallback.Factory.Create<EventArgs>(Page, Page.SubmitAsync)" @onsubmit:preventDefault>
+                    @if (Page.Failure is not null)
+                    {
+                        <div class="alert alert-danger" role="alert" data-test-id="catalog-dialog-error">@Page.Failure</div>
+                    }
+                    <fieldset class="promo-dialog-fields" disabled="@Page.IsBusy">
+                        @Fields
+                    </fieldset>
+                </form>
+            </ModalBody>
+            <ModalFooter>
+                <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@Page.IsBusy" data-test-id="catalog-cancel"
+                        @onclick="EventCallback.Factory.Create(Page, Page.CloseForm)">@L["CatalogUI:Cancel"]</button>
+                <button type="submit" form="catalog-form" class="btn btn-primary btn-sm" disabled="@Page.IsBusy"
+                        data-test-id="catalog-save">@L["PromoUI:Save"]</button>
+            </ModalFooter>
+        </ModalContent>
+    </Modal>
+}
+
+@code {
+    [Parameter, EditorRequired] public CatalogPageBase Page { get; set; } = default!;
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter, EditorRequired] public string NewTitle { get; set; } = "";
+    [Parameter, EditorRequired] public string EditTitle { get; set; } = "";
+    /// <summary>Số cột, tính cả cột thao tác.</summary>
+    [Parameter, EditorRequired] public int Columns { get; set; }
+    [Parameter] public string? GridClass { get; set; }
+    [Parameter, EditorRequired] public RenderFragment Head { get; set; } = default!;
+    [Parameter, EditorRequired] public RenderFragment Rows { get; set; } = default!;
+    [Parameter, EditorRequired] public RenderFragment Fields { get; set; } = default!;
+
+    private Task OnClosingAsync(ModalClosingEventArgs args)
+    {
+        args.Cancel = Page.IsBusy;
+        return args.Cancel ? Task.CompletedTask : EventCallback.Factory.Create(Page, Page.CloseForm).InvokeAsync();
+    }
+}

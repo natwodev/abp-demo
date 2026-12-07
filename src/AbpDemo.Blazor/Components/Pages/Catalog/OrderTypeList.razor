@@ -1,0 +1,97 @@
+@page "/catalog/order-types"
+@attribute [Authorize(AbpDemoPermissions.OrderTypes.Default)]
+@inherits CatalogPage<OrderTypeDto, SaveOrderTypeDto>
+@inject IOrderTypeAppService OrderTypes
+
+<CatalogScreen Page="this" Title="@L["Menu:OrderTypes"]" NewTitle="@L["CatalogUI:NewOrderType"]"
+               EditTitle="@L["CatalogUI:EditOrderType"]" Columns="6">
+    <Head>
+        <th scope="col">@L["PromoUI:Code"]</th><th scope="col">@L["PromoUI:Name"]</th>
+        <th scope="col">@L["CatalogUI:ApplyPromotion"]</th><th scope="col">@L["CatalogUI:IsDefault"]</th>
+        <th scope="col">@L["CatalogUI:IsActive"]</th>
+    </Head>
+    <Rows>
+        @foreach (var item in Items)
+        {
+            <tr @key="item.Id" data-test-id="catalog-row">
+                <th scope="row">@item.Code</th><td>@item.Name</td><td>@YesNo(item.ApplyPromotion)</td>
+                <td>
+                    @if (item.IsDefault) { <span class="promo-status promo-status-PendingApproval">@L["CatalogUI:IsDefault"]</span> }
+                    else { <text>—</text> }
+                </td>
+                <td>@YesNo(item.IsActive)</td>
+                <td class="catalog-actions">
+                    @if (CanUpdate)
+                    {
+                        <button type="button" class="btn btn-outline-primary btn-sm" disabled="@Busy" data-test-id="catalog-edit"
+                                @onclick="() => EditRow(item)">@L["CatalogUI:Edit"]</button>
+                    }
+                    @if (CanDelete)
+                    {
+                        <button type="button" class="btn btn-outline-danger btn-sm" disabled="@Busy" data-test-id="catalog-delete"
+                                @onclick="() => DeleteAsync(item.Id, item.Name)">@L["CatalogUI:Delete"]</button>
+                    }
+                </td>
+            </tr>
+        }
+    </Rows>
+    <Fields>
+        @if (Draft is { } draft)
+        {
+            <label>@L["PromoUI:Code"] *
+                <input class="form-control form-control-sm text-uppercase" maxlength="32" required data-test-id="catalog-code"
+                       @bind="draft.Code" @bind:event="oninput" />
+            </label>
+            <label>@L["PromoUI:Name"] *
+                <input class="form-control form-control-sm" maxlength="128" required data-test-id="catalog-name"
+                       @bind="draft.Name" @bind:event="oninput" />
+            </label>
+            <label class="promo-check promo-dialog-wide">
+                <input type="checkbox" class="form-check-input" data-test-id="order-type-promotion" @bind="draft.ApplyPromotion" />
+                @L["CatalogUI:ApplyPromotion"]
+            </label>
+            <label class="promo-check promo-dialog-wide">
+                <input type="checkbox" class="form-check-input" data-test-id="order-type-default" disabled="@EditingDefault"
+                       @bind="draft.IsDefault" />
+                @L["CatalogUI:IsDefault"]
+            </label>
+            <label class="promo-check promo-dialog-wide">
+                <input type="checkbox" class="form-check-input" data-test-id="order-type-active" disabled="@EditingDefault"
+                       @bind="draft.IsActive" />
+                @L["CatalogUI:IsActive"]
+            </label>
+            @if (EditingDefault) { <p class="text-body-secondary small promo-dialog-wide">@L["CatalogUI:DefaultHint"]</p> }
+        }
+    </Fields>
+</CatalogScreen>
+
+@code {
+    // Loại đang mặc định không bỏ mặc định hay ngừng dùng được; muốn đổi thì đặt loại khác.
+    private bool EditingDefault { get; set; }
+
+    protected override string Permission => AbpDemoPermissions.OrderTypes.Default;
+    protected override Task<PagedResultDto<OrderTypeDto>> FetchAsync(CatalogListInput input) => OrderTypes.GetListAsync(input);
+
+    protected override SaveOrderTypeDto NewDraft()
+    {
+        EditingDefault = false;
+        return new();
+    }
+
+    protected override SaveOrderTypeDto DraftOf(OrderTypeDto item)
+    {
+        EditingDefault = item.IsDefault;
+        return new()
+        {
+            Code = item.Code, Name = item.Name, ApplyPromotion = item.ApplyPromotion,
+            IsDefault = item.IsDefault, IsActive = item.IsActive
+        };
+    }
+
+    protected override Task StoreAsync(Guid? id, SaveOrderTypeDto draft) =>
+        id is { } key ? OrderTypes.UpdateAsync(key, draft) : OrderTypes.CreateAsync(draft);
+    protected override Task RemoveAsync(Guid id) => OrderTypes.DeleteAsync(id);
+
+    private void EditRow(OrderTypeDto item) => Edit(item.Id, item);
+    private string YesNo(bool value) => L[value ? "CatalogUI:Yes" : "CatalogUI:No"];
+}

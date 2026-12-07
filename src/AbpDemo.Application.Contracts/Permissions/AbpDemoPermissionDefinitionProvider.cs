@@ -27,6 +27,21 @@ public class AbpDemoPermissionDefinitionProvider : PermissionDefinitionProvider
         orders.AddChild(AbpDemoPermissions.SalesOrders.Create, L("Permission:" + AbpDemoPermissions.SalesOrders.Create));
         orders.AddChild(AbpDemoPermissions.SalesOrders.Confirm, L("Permission:" + AbpDemoPermissions.SalesOrders.Confirm));
         orders.AddChild(AbpDemoPermissions.SalesOrders.Cancel, L("Permission:" + AbpDemoPermissions.SalesOrders.Cancel));
+
+        foreach (var (view, create, update, delete) in new[]
+        {
+            (AbpDemoPermissions.OrderTypes.Default, AbpDemoPermissions.OrderTypes.Create,
+                AbpDemoPermissions.OrderTypes.Update, AbpDemoPermissions.OrderTypes.Delete),
+            (AbpDemoPermissions.Distributors.Default, AbpDemoPermissions.Distributors.Create,
+                AbpDemoPermissions.Distributors.Update, AbpDemoPermissions.Distributors.Delete),
+            (AbpDemoPermissions.Customers.Default, AbpDemoPermissions.Customers.Create,
+                AbpDemoPermissions.Customers.Update, AbpDemoPermissions.Customers.Delete)
+        })
+        {
+            var catalog = group.AddPermission(view, L("Permission:" + view));
+            foreach (var action in new[] { create, update, delete })
+                catalog.AddChild(action, L("Permission:" + action));
+        }
     }
 
     private static LocalizableString L(string name) => LocalizableString.Create<AbpDemoResource>(name);

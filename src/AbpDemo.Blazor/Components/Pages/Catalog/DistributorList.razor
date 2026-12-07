@@ -1,0 +1,63 @@
+@page "/catalog/distributors"
+@attribute [Authorize(AbpDemoPermissions.Distributors.Default)]
+@inherits CatalogPage<DistributorDto, SaveDistributorDto>
+@inject IDistributorAppService Distributors
+
+<CatalogScreen Page="this" Title="@L["Menu:Distributors"]" NewTitle="@L["CatalogUI:NewDistributor"]"
+               EditTitle="@L["CatalogUI:EditDistributor"]" Columns="4">
+    <Head>
+        <th scope="col">@L["PromoUI:Code"]</th><th scope="col">@L["PromoUI:Name"]</th><th scope="col">@L["SO:Territory"]</th>
+    </Head>
+    <Rows>
+        @foreach (var item in Items)
+        {
+            <tr @key="item.Id" data-test-id="catalog-row">
+                <th scope="row">@item.Code</th><td>@item.Name</td><td>@(item.Territory ?? "—")</td>
+                <td class="catalog-actions">
+                    @if (CanUpdate)
+                    {
+                        <button type="button" class="btn btn-outline-primary btn-sm" disabled="@Busy" data-test-id="catalog-edit"
+                                @onclick="() => Edit(item.Id, item)">@L["CatalogUI:Edit"]</button>
+                    }
+                    @if (CanDelete)
+                    {
+                        <button type="button" class="btn btn-outline-danger btn-sm" disabled="@Busy" data-test-id="catalog-delete"
+                                @onclick="() => DeleteAsync(item.Id, item.Name)">@L["CatalogUI:Delete"]</button>
+                    }
+                </td>
+            </tr>
+        }
+    </Rows>
+    <Fields>
+        @if (Draft is { } draft)
+        {
+            <label>@L["PromoUI:Code"] *
+                <input class="form-control form-control-sm text-uppercase" maxlength="32" required data-test-id="catalog-code"
+                       @bind="draft.Code" @bind:event="oninput" />
+            </label>
+            <label>@L["PromoUI:Name"] *
+                <input class="form-control form-control-sm" maxlength="255" required data-test-id="catalog-name"
+                       @bind="draft.Name" @bind:event="oninput" />
+            </label>
+            <div class="promo-dialog-field">
+                <span>@L["SO:Territory"]</span>
+                <PromoLookupSelect Items="Territories" Value="draft.TerritoryId" Label="@L["SO:Territory"]"
+                                   TestId="distributor-territory" ValueChanged="id => draft.TerritoryId = id" />
+            </div>
+        }
+    </Fields>
+</CatalogScreen>
+
+@code {
+    private IReadOnlyList<PromotionLookupDto> Territories { get; set; } = [];
+
+    protected override string Permission => AbpDemoPermissions.Distributors.Default;
+    protected override async Task PrepareAsync() => Territories = await Distributors.GetTerritoriesAsync();
+    protected override Task<PagedResultDto<DistributorDto>> FetchAsync(CatalogListInput input) => Distributors.GetListAsync(input);
+    protected override SaveDistributorDto NewDraft() => new();
+    protected override SaveDistributorDto DraftOf(DistributorDto item) =>
+        new() { Code = item.Code, Name = item.Name, TerritoryId = item.TerritoryId };
+    protected override Task StoreAsync(Guid? id, SaveDistributorDto draft) =>
+        id is { } key ? Distributors.UpdateAsync(key, draft) : Distributors.CreateAsync(draft);
+    protected override Task RemoveAsync(Guid id) => Distributors.DeleteAsync(id);
+}

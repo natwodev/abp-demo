@@ -26,7 +26,8 @@ public partial class SalesOrderAppService(PromotionCatalog catalog, PromotionEng
     [Authorize(AbpDemoPermissions.Promotions.Simulate)]
     public virtual async Task<PromotionSimulationDto> SimulateAsync(SalesOrderInput input)
     {
-        var context = await LoadAsync(input, input.IncludeOpen);
+        // Màn «Thử tính khuyến mãi» không chọn loại đơn nên không áp loại mặc định.
+        var context = await LoadAsync(input, input.IncludeOpen, useDefaultType: false);
         return await MapSimulationAsync(await ExplainAsync(Calculate(context), context.Resources), context);
     }
 
@@ -36,6 +37,7 @@ public partial class SalesOrderAppService(PromotionCatalog catalog, PromotionEng
     {
         using var operation = unitOfWork.Begin(requiresNew: true, isTransactional: true, isolationLevel: IsolationLevel.Serializable);
         var context = await LoadAsync(input, false);
+        EnsureTypeActive(context.OrderType);
         var result = await ExplainAsync(Calculate(context), context.Resources);
         var order = new SalesOrder(GuidGenerator.Create()) { OrderNo = await NewOrderNoAsync(input.OrderDate) };
         SetHeader(order, input, context, result, SalesOrderStatus.Confirmed);
@@ -95,7 +97,7 @@ public partial class SalesOrderAppService(PromotionCatalog catalog, PromotionEng
         {
             SalesOrderId = id, ChangeType = result.Applied.Count > 0 ? PromotionChangeType.Apply : PromotionChangeType.NoOp,
             DiscountDelta = result.DiscountTotal, FreeItemDelta = awards.SelectMany(x => x.Gifts).Sum(x => x.Quantity),
-            RawJson = JsonSerializer.Serialize(new OrderLog(movements, result), PromotionRules.Json)
+            RawJson = JsonSerializer.Serialize(new OrderLog(movements, result, context.SkipsPromotion), PromotionRules.Json)
         };
         await Repository<PromotionApplicationLog>().InsertAsync(log);
         SalesOrderDiscount NewDiscount(EngineApplied applied, EngineAward award, EngineCharge? charge,
@@ -146,8 +148,14 @@ public partial class SalesOrderAppService(PromotionCatalog catalog, PromotionEng
         var channelIds = orders.Select(x => x.PromotionChannelId).OfType<Guid>().Distinct().ToArray();
         var channels = (await Repository<PromotionChannel>().GetListAsync(x => channelIds.Contains(x.Id)))
             .ToDictionary(x => x.Id, x => x.Name);
+        var typeIds = orders.Select(x => x.OrderTypeId).OfType<Guid>().Distinct().ToArray();
+        var types = (await Repository<OrderType>().GetListAsync(x => typeIds.Contains(x.Id))).ToDictionary(x => x.Id, x => x.Name);
+        var companyIds = orders.Select(x => x.CompanyId).Distinct().ToArray();
+        var companies = (await Repository<Company>().GetListAsync(x => companyIds.Contains(x.Id))).ToDictionary(x => x.Id, x => x.Name);
         return new(count, orders.Select(x => Header(x, names[x.CustomerId],
-            x.PromotionChannelId is { } channel ? channels.GetValueOrDefault(channel) : null)).ToList());
+            x.PromotionChannelId is { } channel ? channels.GetValueOrDefault(channel) : null,
+            x.OrderTypeId is { } type ? types.GetValueOrDefault(type) : null,
+            companies.GetValueOrDefault(x.CompanyId))).ToList());
     }
 
     [Authorize(AbpDemoPermissions.SalesOrders.Default)]
@@ -205,12 +213,17 @@ public partial class SalesOrderAppService(PromotionCatalog catalog, PromotionEng
         }
     }
 
-    private async Task<CalculationContext> LoadAsync(SalesOrderInput input, bool includeOpen)
+    private async Task<CalculationContext> LoadAsync(SalesOrderInput input, bool includeOpen, bool useDefaultType = true)
     {
         if (input.OrderDate == default || input.CustomerId == Guid.Empty || input.Note?.Length > 2000 || input.Lines is not { Count: > 0 } || input.Lines.Any(x => x is null))
             throw new BusinessException(PromotionErrorCodes.OrderFields);
 
         var customer = await Repository<Customer>().GetAsync(input.CustomerId);
+        if (input.CompanyId is { } company && company != customer.CompanyId)
+            throw new BusinessException(PromotionErrorCodes.OrderCompanyMismatch);
+        var orderType = input.OrderTypeId is { } typeId
+            ? await Repository<OrderType>().FindAsync(typeId) ?? throw new BusinessException(PromotionErrorCodes.OrderTypeInvalid)
+            : useDefaultType ? await DefaultTypeAsync() : null;
         if (input.PromotionChannelId is { } channel && !await Repository<PromotionChannel>().AnyAsync(x => x.Id == channel))
             throw new BusinessException(PromotionErrorCodes.OrderChannel);
         if (input.WarehouseLocationId is { } location)
@@ -252,7 +265,8 @@ public partial class SalesOrderAppService(PromotionCatalog catalog, PromotionEng
         var order = new EngineOrder(input.OrderDate, input.OrderTime, customer.CompanyId, customer.SalesPersonId,
             await catalog.GetCustomerAttributesAsync(customer, input.PromotionChannelId, input.WarehouseLocationId),
             lines, previousOrders.Length != 0, usedPrograms, includeOpen);
-        var programs = await Repository<PromotionProgram>().GetListAsync();
+        // Loại đơn không tính khuyến mãi: engine không nhận chương trình nào nên không giảm, không tặng, không gợi ý.
+        var programs = orderType is { ApplyPromotion: false } ? [] : await Repository<PromotionProgram>().GetListAsync();
         var tiers = (await Repository<PromotionBreak>().GetListAsync()).ToLookup(x => x.PromotionProgramId);
         var gifts = (await Repository<PromotionFreeItem>().GetListAsync()).ToLookup(x => x.PromotionProgramId);
         var exclusions = (await Repository<PromotionExclusion>().GetListAsync()).ToLookup(x => x.PromotionProgramId);
@@ -263,7 +277,15 @@ public partial class SalesOrderAppService(PromotionCatalog catalog, PromotionEng
         var warehouses = (await Repository<Warehouse>().GetListAsync()).ToDictionary(x => x.Id, x => x.CompanyId);
         var stock = (await Repository<ProductWarehouse>().GetListAsync()).Select(x =>
             new EngineStock(x.Id, x.ProductId, x.WarehouseId, warehouses[x.WarehouseId], x.QuantityOnHand)).ToList();
-        return new(customer, order, offers, new(products, stock, budgets));
+        return new(customer, orderType, order, offers, new(products, stock, budgets));
+    }
+
+    private Task<OrderType?> DefaultTypeAsync() => Repository<OrderType>().FindAsync(x => x.IsDefault);
+
+    private static void EnsureTypeActive(OrderType? type)
+    {
+        if (type is { IsActive: false })
+            throw new BusinessException(PromotionErrorCodes.OrderTypeInactive).WithData("Name", type.Name);
     }
 
     private EngineResult Calculate(CalculationContext context)
@@ -287,10 +309,13 @@ public partial class SalesOrderAppService(PromotionCatalog catalog, PromotionEng
         var lines = await Repository<SalesOrderLine>().GetListAsync(x => x.SalesOrderId == id);
         var discounts = await Repository<SalesOrderDiscount>().GetListAsync(x => x.SalesOrderId == id);
         var logs = await Repository<PromotionApplicationLog>().GetListAsync(x => x.SalesOrderId == id);
-        var saved = ReadExplanation(logs);
+        var log = ReadLog(logs);
+        var saved = log?.Result;
+        var type = order.OrderTypeId is { } typeId ? await Repository<OrderType>().FindAsync(typeId) : null;
+        var company = await Repository<Company>().FindAsync(order.CompanyId);
         var channel = order.PromotionChannelId is { } channelId
             ? await Repository<PromotionChannel>().FindAsync(channelId) : null;
-        return new(Header(order, customer.Name, channel?.Name), order.OrderTime, order.CompanyId, order.SalesPersonId,
+        return new(Header(order, customer.Name, channel?.Name, type?.Name, company?.Name), order.OrderTime, order.CompanyId, order.SalesPersonId,
             order.PromotionChannelId, order.WarehouseLocationId, order.Note, await MapLinesAsync(lines),
             discounts.OrderBy(x => x.Id).Select(x => new SalesOrderDiscountDto(x.Id, x.PromotionProgramId, x.PromotionBreakId,
                 x.SalesOrderLineId, x.DiscountAmount, x.FreeProductId, x.FreeQuantity, x.PromotionBudgetId, x.BudgetCost, x.Description)).ToList(),
@@ -298,6 +323,9 @@ public partial class SalesOrderAppService(PromotionCatalog catalog, PromotionEng
                 x.DiscountDelta, x.FreeItemDelta, x.RawJson)).ToList())
         {
             ConcurrencyStamp = order.ConcurrencyStamp,
+            OrderTypeId = order.OrderTypeId,
+            // Đơn đã xác nhận giữ đúng cách tính lúc xác nhận, kể cả khi loại đơn được sửa về sau.
+            PromotionSkipped = logs.Count > 0 ? log?.PromotionSkipped == true : type is { ApplyPromotion: false },
             GiftSelections = ReadGiftSelections(order),
             Applied = (saved?.Applied ?? []).Where(x => x.Explanation is not null).Select(MapApplied).ToList(),
             Rejected = (saved?.Rejected ?? []).Where(x => x.Explanation is not null).Select(MapRejected).ToList()
@@ -340,14 +368,14 @@ public partial class SalesOrderAppService(PromotionCatalog catalog, PromotionEng
         };
     }
 
-    private static EngineResult? ReadExplanation(IEnumerable<PromotionApplicationLog> logs)
+    private static OrderLog? ReadLog(IEnumerable<PromotionApplicationLog> logs)
     {
         var original = logs.OrderBy(x => x.CreationTime).FirstOrDefault();
         if (original is null)
             return null;
         try
         {
-            return JsonSerializer.Deserialize<OrderLog>(original.RawJson, PromotionRules.Json)?.Result;
+            return JsonSerializer.Deserialize<OrderLog>(original.RawJson, PromotionRules.Json);
         }
         catch (JsonException)
         {
@@ -376,11 +404,18 @@ public partial class SalesOrderAppService(PromotionCatalog catalog, PromotionEng
             x.WarehouseId, x.WarehouseLocationId, units[x.UomId].Name)).ToList();
     }
 
-    private static SalesOrderListItemDto Header(SalesOrder x, string name, string? channel) =>
-        new(x.Id, x.OrderNo, x.OrderDate, x.CustomerId, name, x.SubTotal, x.DiscountTotal, x.NetTotal, x.Status, channel);
+    private static SalesOrderListItemDto Header(SalesOrder x, string name, string? channel, string? type, string? company) =>
+        new(x.Id, x.OrderNo, x.OrderDate, x.CustomerId, name, x.SubTotal, x.DiscountTotal, x.NetTotal, x.Status, channel)
+        {
+            OrderType = type, Company = company
+        };
 
-    private sealed record CalculationContext(Customer Customer, EngineOrder Order, IReadOnlyList<EngineOffer> Offers, EngineResources Resources);
+    private sealed record CalculationContext(Customer Customer, OrderType? OrderType, EngineOrder Order,
+        IReadOnlyList<EngineOffer> Offers, EngineResources Resources)
+    {
+        public bool SkipsPromotion => OrderType is { ApplyPromotion: false };
+    }
     internal sealed record StockMovement(Guid StockId, decimal BaseQuantity);
     internal sealed record ResourceMovements(IReadOnlyList<EngineCharge> Charges, IReadOnlyList<StockMovement> Stock);
-    internal sealed record OrderLog(ResourceMovements Movements, EngineResult Result);
+    internal sealed record OrderLog(ResourceMovements Movements, EngineResult Result, bool PromotionSkipped = false);
 }

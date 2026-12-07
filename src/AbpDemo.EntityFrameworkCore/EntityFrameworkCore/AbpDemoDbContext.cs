@@ -28,6 +28,7 @@ public class AbpDemoDbContext :
     ITenantManagementDbContext,
     IIdentityDbContext
 {
+    public DbSet<OrderType> OrderTypes { get; set; }
     public DbSet<UnitOfMeasure> UnitOfMeasures { get; set; }
     public DbSet<ProductClass> ProductClasses { get; set; }
     public DbSet<Product> Products { get; set; }

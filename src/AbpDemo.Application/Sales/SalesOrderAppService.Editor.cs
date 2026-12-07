@@ -25,14 +25,22 @@ public partial class SalesOrderAppService
         var channels = await Repository<PromotionChannel>().GetListAsync();
         var units = (await Repository<UnitOfMeasure>().GetListAsync()).ToDictionary(x => x.Id);
         var conversions = (await Repository<ProductUom>().GetListAsync()).ToLookup(x => x.ProductId);
-        return new(customers.OrderBy(x => x.Code).Select(x => new PromotionLookupDto(x.Id, x.Code, x.Name)).ToList(),
+        var types = await Repository<OrderType>().GetListAsync();
+        var companies = await Repository<Company>().GetListAsync();
+        // ParentId của khách hàng là nhà phân phối, để màn đơn chỉ hiện khách của nhà phân phối đã chọn.
+        return new(customers.OrderBy(x => x.Code).Select(x => new PromotionLookupDto(x.Id, x.Code, x.Name, ParentId: x.CompanyId)).ToList(),
             products.OrderBy(x => x.Code).Select(x => new PromotionLookupDto(x.Id, x.Code, x.Name, Price: x.SalesPrice,
                 BaseUomId: x.BaseUomId)).ToList(),
             channels.OrderBy(x => x.Code).Select(x => new PromotionLookupDto(x.Id, x.Code, x.Name)).ToList(),
             products.ToDictionary(x => x.Id, product => (IReadOnlyList<PromotionLookupDto>)conversions[product.Id]
                 .Where(x => x.ConversionRate > 0).Select(x => units.TryGetValue(x.UomId, out var unit)
                     ? new PromotionLookupDto(unit.Id, unit.Code, unit.Name, ConversionRate: x.ConversionRate) : null)
-                .OfType<PromotionLookupDto>().OrderBy(x => x.Code).ToList()));
+                .OfType<PromotionLookupDto>().OrderBy(x => x.Code).ToList()))
+        {
+            OrderTypes = types.OrderBy(x => x.Code)
+                .Select(x => new SalesOrderTypeDto(x.Id, x.Code, x.Name, x.ApplyPromotion, x.IsDefault, x.IsActive)).ToList(),
+            Companies = companies.OrderBy(x => x.Code).Select(x => new PromotionLookupDto(x.Id, x.Code, x.Name)).ToList()
+        };
     }
 
     [Authorize(AbpDemoPermissions.SalesOrders.Default)]
@@ -67,6 +75,9 @@ public partial class SalesOrderAppService
         using var operation = BeginOrderWrite();
         var existing = await LoadWritableDraftAsync(id, input.ConcurrencyStamp);
         var context = await LoadEditorAsync(input.Preview);
+        // Đơn nháp đã mang loại này từ trước vẫn lưu được; chỉ chặn khi lập mới hoặc đổi sang loại đã ngừng dùng.
+        if (existing is null || existing.OrderTypeId != context.OrderType?.Id)
+            EnsureTypeActive(context.OrderType);
         var result = Calculate(context);
         var order = await StoreDraftAsync(id, existing, input.Preview.Order, context, result, operation);
         await operation.SaveChangesAsync();
@@ -94,6 +105,7 @@ public partial class SalesOrderAppService
             orderInput = ToOrderInput(existing, await GetPaidLinesAsync(id));
 
         var context = await LoadEditorAsync(new() { Order = orderInput, GiftSelections = input.Preview.GiftSelections });
+        EnsureTypeActive(context.OrderType);
         var result = Calculate(context);
         if (result.GiftGroups.Any(x => x.Pending) || !SelectionsMatch(context.Order, result) ||
             input.ReviewToken != ReviewToken(orderInput, context, result))
@@ -141,12 +153,19 @@ public partial class SalesOrderAppService
         {
             var source = await Repository<SalesOrder>().GetAsync(id);
             var lines = await GetPaidLinesAsync(id);
+            var type = source.OrderTypeId is { } typeId ? await Repository<OrderType>().FindAsync(typeId) : null;
+            if (type is not { IsActive: true })
+                type = await DefaultTypeAsync();
+            var customer = await Repository<Customer>().GetAsync(source.CustomerId);
+            var moved = customer.CompanyId != source.CompanyId;
             // Copy the paid lines even when an item's catalogue entry is now inactive.
             saved = new(draftId)
             {
                 OrderNo = await NewOrderNoAsync(source.OrderDate), CustomerId = source.CustomerId, OrderDate = source.OrderDate,
-                OrderTime = source.OrderTime, PromotionChannelId = source.PromotionChannelId, CompanyId = source.CompanyId,
-                SalesPersonId = source.SalesPersonId, WarehouseLocationId = source.WarehouseLocationId, Note = source.Note,
+                OrderTime = source.OrderTime, PromotionChannelId = source.PromotionChannelId, OrderTypeId = type?.Id,
+                // Khách đã chuyển nhà phân phối thì bản nháp mới theo nhà phân phối hiện tại, bỏ vị trí kho cũ.
+                CompanyId = customer.CompanyId, SalesPersonId = moved ? customer.SalesPersonId : source.SalesPersonId,
+                WarehouseLocationId = moved ? null : source.WarehouseLocationId, Note = source.Note,
                 SubTotal = source.SubTotal, NetTotal = source.SubTotal, Status = SalesOrderStatus.Draft
             };
             await Repository<SalesOrder>().InsertAsync(saved);
@@ -167,7 +186,8 @@ public partial class SalesOrderAppService
 
     private static SalesOrderInput ToOrderInput(SalesOrder source, IEnumerable<SalesOrderLine> lines) => new()
     {
-        CustomerId = source.CustomerId, OrderDate = source.OrderDate, OrderTime = source.OrderTime,
+        CustomerId = source.CustomerId, OrderTypeId = source.OrderTypeId, CompanyId = source.CompanyId,
+        OrderDate = source.OrderDate, OrderTime = source.OrderTime,
         PromotionChannelId = source.PromotionChannelId, WarehouseLocationId = source.WarehouseLocationId,
         Note = source.Note, Lines = lines.OrderBy(x => x.Idx).Select(x => new SalesOrderLineInput
         {
@@ -224,6 +244,7 @@ public partial class SalesOrderAppService
         EngineResult result, SalesOrderStatus status)
     {
         order.CustomerId = context.Customer.Id;
+        order.OrderTypeId = context.OrderType?.Id;
         order.OrderDate = input.OrderDate;
         order.OrderTime = input.OrderTime;
         order.PromotionChannelId = input.PromotionChannelId;
@@ -248,6 +269,9 @@ public partial class SalesOrderAppService
             if (choice is null || choice.ItemIds is null || !choices.TryAdd(new(choice.BreakId, choice.LineIdx), choice.ItemIds))
                 throw new BusinessException(PromotionErrorCodes.OrderGiftSelectionInvalid);
         var context = await LoadAsync(input.Order, false);
+        // Đơn không tính khuyến mãi thì lựa chọn hàng tặng cũ không còn ý nghĩa.
+        if (context.SkipsPromotion)
+            choices.Clear();
         return context with { Order = context.Order with { GiftSelections = choices } };
     }
 
@@ -259,6 +283,7 @@ public partial class SalesOrderAppService
         Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
         {
             input.CustomerId, input.OrderDate, input.OrderTime, input.PromotionChannelId, input.WarehouseLocationId,
+            OrderTypeId = context.OrderType?.Id, context.Customer.CompanyId, context.SkipsPromotion,
             Lines = context.Order.Lines.Select(x => new { ProductId = x.Product.Id, x.UomId, x.Quantity, x.UnitPrice }),
             result.SubTotal, result.DiscountTotal, result.NetTotal, result.LineDiscounts, result.Applied, result.Rejected, result.Warnings,
             Gifts = result.GiftGroups.Select(x => new

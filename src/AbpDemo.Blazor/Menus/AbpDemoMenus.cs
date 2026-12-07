@@ -12,4 +12,9 @@ public class AbpDemoMenus
     public const string PromotionBudgets = Promotions + ".Budgets";
     public const string PromotionApprovalSetup = Promotions + ".ApprovalSetup";
 
+    public const string Catalog = Prefix + ".Catalog";
+    public const string OrderTypes = Catalog + ".OrderTypes";
+    public const string Distributors = Catalog + ".Distributors";
+    public const string Customers = Catalog + ".Customers";
+
 }

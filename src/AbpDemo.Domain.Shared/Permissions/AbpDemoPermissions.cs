@@ -31,4 +31,28 @@ public static class AbpDemoPermissions
         public const string Confirm = Default + ".Confirm";
         public const string Cancel = Default + ".Cancel";
     }
+
+    public static class OrderTypes
+    {
+        public const string Default = GroupName + ".OrderTypes";
+        public const string Create = Default + ".Create";
+        public const string Update = Default + ".Update";
+        public const string Delete = Default + ".Delete";
+    }
+
+    public static class Distributors
+    {
+        public const string Default = GroupName + ".Distributors";
+        public const string Create = Default + ".Create";
+        public const string Update = Default + ".Update";
+        public const string Delete = Default + ".Delete";
+    }
+
+    public static class Customers
+    {
+        public const string Default = GroupName + ".Customers";
+        public const string Create = Default + ".Create";
+        public const string Update = Default + ".Update";
+        public const string Delete = Default + ".Delete";
+    }
 }

@@ -61,9 +61,20 @@
                     {
                         <div class="so-fields">
                             <div class="so-field">
+                                <span>@L["SO:OrderType"] *</span>
+                                <PromoLookupSelect Items="OrderTypeOptions" Value="Input.OrderTypeId" Disabled="InputsDisabled"
+                                                   Label="@L["SO:OrderType"]" TestId="so-order-type" ValueChanged="ChangeOrderTypeAsync" />
+                            </div>
+                            <div class="so-field">
+                                <span>@L["SO:Distributor"] *</span>
+                                <SalesOrderLookup Items="Lookups.Companies" Value="Input.CompanyId" Disabled="InputsDisabled"
+                                                  Label="@L["SO:Distributor"]" TestId="so-company" ValueChanged="ChangeCompanyAsync" />
+                            </div>
+                            <div class="so-field">
                                 <span>@L["PromoUI:Customer"] *</span>
-                                <SalesOrderLookup Items="Lookups.Customers" Value="Input.CustomerId" Disabled="InputsDisabled"
-                                                  Label="@L["PromoUI:Customer"]" TestId="so-customer" ValueChanged="ChangeCustomerAsync" />
+                                <SalesOrderLookup Items="CompanyCustomers" Value="Input.CustomerId" Disabled="@(InputsDisabled || CustomerLocked)"
+                                                  Placeholder="@CustomerHint" Label="@L["PromoUI:Customer"]" TestId="so-customer"
+                                                  ValueChanged="ChangeCustomerAsync" />
                             </div>
                             <label>@L["PromoUI:OrderDate"] *
                                 <input type="date" class="form-control form-control-sm" data-test-id="so-date" disabled="@InputsDisabled"
@@ -93,6 +104,8 @@
                     else if (Detail is { } saved)
                     {
                         <dl class="so-fields so-facts">
+                            <div><dt>@L["SO:OrderType"]</dt><dd>@(saved.Header.OrderType ?? "—")</dd></div>
+                            <div><dt>@L["SO:Distributor"]</dt><dd>@(saved.Header.Company ?? "—")</dd></div>
                             <div><dt>@L["PromoUI:Customer"]</dt><dd>@saved.Header.CustomerName</dd></div>
                             <div><dt>@L["PromoUI:OrderDate"]</dt><dd>@Date(saved.Header.OrderDate)</dd></div>
                             <div><dt>@L["PromoUI:OrderTime"]</dt><dd>@(saved.OrderTime?.ToString("T", CultureInfo.CurrentCulture) ?? "—")</dd></div>
@@ -104,7 +117,6 @@
                     @if (Customer is { } customer)
                     {
                         <dl class="so-fields so-facts so-customer-facts">
-                            <div><dt>@L["SO:Distributor"]</dt><dd>@customer.Company</dd></div>
                             <div><dt>@L["SO:SalesPerson"]</dt><dd>@(customer.SalesPerson ?? "—")</dd></div>
                             <div><dt>@L["SO:CustomerClass"]</dt><dd>@customer.CustomerClass</dd></div>
                             <div><dt>@L["SO:SalesChannel"]</dt><dd>@customer.SalesChannel</dd></div>
@@ -194,62 +206,69 @@
 
             <aside class="promo-card promo-content so-advisory" aria-label="@L["SO:Advisory"]">
                 <h2>@L["SO:Advisory"]</h2>
-                @if (Calculating) { <p role="status">@L["SO:Calculating"]</p> }
-                else if (IsDraft && Preview is null) { <p class="promo-empty">@L["SO:PreviewHint"]</p> }
-
-                @if (Preview?.GiftGroups.Count > 0)
+                @if (PromotionSkipped)
                 {
-                    <div class="so-gift-banner" data-test-id="so-gift-banner">
-                        <span>@L[Preview.NeedsGiftSelection ? "SO:GiftPending" : "SO:GiftReview"]</span>
-                        <button type="button" class="btn btn-outline-primary btn-sm" disabled="@Busy" @onclick="OpenGifts">
-                            @L["SO:ChooseGifts"]
-                        </button>
-                    </div>
+                    <p class="so-no-promo" role="status" data-test-id="so-no-promo">@L["SO:NoPromotionType"]</p>
                 }
-                @if (Preview is not null || !IsDraft)
+                else
                 {
-                    <section data-test-id="so-applied">
-                        <h3>@L["SO:Applied", Applied.Count, Money(Discount)]</h3>
-                        @foreach (var item in Applied)
-                        {
-                            <details class="so-program" @key="item.ProgramId">
-                                <summary>@item.Code · @item.Description</summary>
-                                <p class="promo-calculation" data-test-id="calc-explain">@item.Explanation</p>
-                            </details>
-                        }
-                    </section>
-                    @if (IsDraft)
+                    @if (Calculating) { <p role="status">@L["SO:Calculating"]</p> }
+                    else if (IsDraft && Preview is null) { <p class="promo-empty">@L["SO:PreviewHint"]</p> }
+
+                    @if (Preview?.GiftGroups.Count > 0)
                     {
-                        <section data-test-id="so-suggestion">
-                            <h3>@L["SO:Suggestions"]</h3>
-                            @foreach (var suggestion in Preview?.Suggestions ?? [])
+                        <div class="so-gift-banner" data-test-id="so-gift-banner">
+                            <span>@L[Preview.NeedsGiftSelection ? "SO:GiftPending" : "SO:GiftReview"]</span>
+                            <button type="button" class="btn btn-outline-primary btn-sm" disabled="@Busy" @onclick="OpenGifts">
+                                @L["SO:ChooseGifts"]
+                            </button>
+                        </div>
+                    }
+                    @if (Preview is not null || !IsDraft)
+                    {
+                        <section data-test-id="so-applied">
+                            <h3>@L["SO:Applied", Applied.Count, Money(Discount)]</h3>
+                            @foreach (var item in Applied)
                             {
-                                <article class="so-program" @key="suggestion.ProgramId">
-                                    <strong>@suggestion.Program</strong>
-                                    <p>@SuggestionText(suggestion)</p>
-                                    @if (CanCreate)
-                                    {
-                                        <button type="button" class="btn btn-outline-primary btn-sm" data-test-id="so-suggestion-add"
-                                                disabled="@InputsDisabled" @onclick="() => AddSuggestionAsync(suggestion)">@L["SO:AddSuggestion"]</button>
-                                    }
+                                <details class="so-program" @key="item.ProgramId">
+                                    <summary>@item.Code · @item.Description</summary>
+                                    <p class="promo-calculation" data-test-id="calc-explain">@item.Explanation</p>
+                                </details>
+                            }
+                        </section>
+                        @if (IsDraft)
+                        {
+                            <section data-test-id="so-suggestion">
+                                <h3>@L["SO:Suggestions"]</h3>
+                                @foreach (var suggestion in Preview?.Suggestions ?? [])
+                                {
+                                    <article class="so-program" @key="suggestion.ProgramId">
+                                        <strong>@suggestion.Program</strong>
+                                        <p>@SuggestionText(suggestion)</p>
+                                        @if (CanCreate)
+                                        {
+                                            <button type="button" class="btn btn-outline-primary btn-sm" data-test-id="so-suggestion-add"
+                                                    disabled="@InputsDisabled" @onclick="() => AddSuggestionAsync(suggestion)">@L["SO:AddSuggestion"]</button>
+                                        }
+                                    </article>
+                                }
+                                @if (Preview?.Suggestions.Count == 0) { <p class="promo-empty">@L["PromoUI:NoResults"]</p> }
+                            </section>
+                        }
+                        <details data-test-id="so-rejected">
+                            <summary><strong>@L["PromoUI:Rejected", Rejected.Count]</strong></summary>
+                            @foreach (var item in Rejected)
+                            {
+                                <article class="so-program" @key="item.ProgramId">
+                                    <strong>@item.Code · @item.Description</strong>
+                                    <p class="promo-calculation">@item.Explanation</p>
                                 </article>
                             }
-                            @if (Preview?.Suggestions.Count == 0) { <p class="promo-empty">@L["PromoUI:NoResults"]</p> }
-                        </section>
-                    }
-                    <details data-test-id="so-rejected">
-                        <summary><strong>@L["PromoUI:Rejected", Rejected.Count]</strong></summary>
-                        @foreach (var item in Rejected)
+                        </details>
+                        @foreach (var warning in Preview?.Simulation.Warnings ?? [])
                         {
-                            <article class="so-program" @key="item.ProgramId">
-                                <strong>@item.Code · @item.Description</strong>
-                                <p class="promo-calculation">@item.Explanation</p>
-                            </article>
+                            <p class="so-warning">@warning.ProgramCode @warning.Message</p>
                         }
-                    </details>
-                    @foreach (var warning in Preview?.Simulation.Warnings ?? [])
-                    {
-                        <p class="so-warning">@warning.ProgramCode @warning.Message</p>
                     }
                 }
             </aside>

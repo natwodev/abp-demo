@@ -45,6 +45,15 @@ public class AbpDemoMenuContributor : IMenuContributor
             .AddItem(new ApplicationMenuItem(AbpDemoMenus.PromotionBudgets, l["Menu:PromotionBudgets"],
                 "/promotion-budgets", order: 5).RequirePermissions(AbpDemoPermissions.Promotions.Budgets)));
 
+        context.Menu.AddItem(new ApplicationMenuItem(AbpDemoMenus.Catalog, l["Menu:Catalog"],
+                icon: "fas fa-folder-open", order: 3)
+            .AddItem(new ApplicationMenuItem(AbpDemoMenus.OrderTypes, l["Menu:OrderTypes"],
+                "/catalog/order-types", order: 1).RequirePermissions(AbpDemoPermissions.OrderTypes.Default))
+            .AddItem(new ApplicationMenuItem(AbpDemoMenus.Distributors, l["Menu:Distributors"],
+                "/catalog/distributors", order: 2).RequirePermissions(AbpDemoPermissions.Distributors.Default))
+            .AddItem(new ApplicationMenuItem(AbpDemoMenus.Customers, l["Menu:Customers"],
+                "/catalog/customers", order: 3).RequirePermissions(AbpDemoPermissions.Customers.Default)));
+
         //Administration
         var administration = context.Menu.GetAdministration();
         administration.Order = 6;

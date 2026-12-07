@@ -34,4 +34,7 @@ public static class PromotionErrorCodes
     public const string OrderChanged = Prefix + "OrderChanged";
     public const string OrderGiftSelectionInvalid = Prefix + "OrderGiftSelectionInvalid";
     public const string OrderLedgerInvalid = Prefix + "OrderLedgerInvalid";
+    public const string OrderTypeInvalid = Prefix + "OrderTypeInvalid";
+    public const string OrderTypeInactive = Prefix + "OrderTypeInactive";
+    public const string OrderCompanyMismatch = Prefix + "OrderCompanyMismatch";
 }

@@ -8,6 +8,8 @@ public class SalesOrder(Guid id) : AuditedAggregateRoot<Guid>(id)
 {
     public string OrderNo { get; set; } = "";
     public Guid CustomerId { get; set; }
+    /// <summary>Trống với đơn lập trước khi có loại đơn hàng.</summary>
+    public Guid? OrderTypeId { get; set; }
     public DateOnly OrderDate { get; set; }
     public TimeOnly? OrderTime { get; set; }
     public Guid? PromotionChannelId { get; set; }

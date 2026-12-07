@@ -1,0 +1,110 @@
+@page "/catalog/customers"
+@attribute [Authorize(AbpDemoPermissions.Customers.Default)]
+@inherits CatalogPage<CustomerDto, SaveCustomerDto>
+@inject ICustomerAppService Customers
+
+<CatalogScreen Page="this" Title="@L["Menu:Customers"]" NewTitle="@L["CatalogUI:NewCustomer"]"
+               EditTitle="@L["CatalogUI:EditCustomer"]" Columns="9" GridClass="catalog-customers">
+    <Head>
+        <th scope="col">@L["PromoUI:Code"]</th><th scope="col">@L["PromoUI:Name"]</th>
+        <th scope="col">@L["SO:Distributor"]</th><th scope="col">@L["SO:CustomerClass"]</th>
+        <th scope="col">@L["SO:SalesChannel"]</th><th scope="col">@L["SO:Territory"]</th>
+        <th scope="col">@L["SO:SalesPerson"]</th><th scope="col">@L["SO:Address"]</th>
+    </Head>
+    <Rows>
+        @foreach (var item in Items)
+        {
+            <tr @key="item.Id" data-test-id="catalog-row">
+                <th scope="row">@item.Code</th><td>@item.Name</td><td>@item.Company</td><td>@item.CustomerClass</td>
+                <td>@item.SalesChannel</td><td>@item.Territory</td><td>@(item.SalesPerson ?? "—")</td>
+                <td>@(item.Address ?? "—")</td>
+                <td class="catalog-actions">
+                    @if (CanUpdate)
+                    {
+                        <button type="button" class="btn btn-outline-primary btn-sm" disabled="@Busy" data-test-id="catalog-edit"
+                                @onclick="() => Edit(item.Id, item)">@L["CatalogUI:Edit"]</button>
+                    }
+                    @if (CanDelete)
+                    {
+                        <button type="button" class="btn btn-outline-danger btn-sm" disabled="@Busy" data-test-id="catalog-delete"
+                                @onclick="() => DeleteAsync(item.Id, item.Name)">@L["CatalogUI:Delete"]</button>
+                    }
+                </td>
+            </tr>
+        }
+    </Rows>
+    <Fields>
+        @if (Draft is { } draft)
+        {
+            <label>@L["PromoUI:Code"] *
+                <input class="form-control form-control-sm text-uppercase" maxlength="32" required data-test-id="catalog-code"
+                       @bind="draft.Code" @bind:event="oninput" />
+            </label>
+            <label>@L["PromoUI:Name"] *
+                <input class="form-control form-control-sm" maxlength="255" required data-test-id="catalog-name"
+                       @bind="draft.Name" @bind:event="oninput" />
+            </label>
+            <div class="promo-dialog-field">
+                <span>@L["SO:Distributor"] *</span>
+                <PromoLookupSelect Items="Lookups.Companies" Value="draft.CompanyId" Label="@L["SO:Distributor"]"
+                                   TestId="customer-company" ValueChanged="ChangeCompany" />
+            </div>
+            <div class="promo-dialog-field">
+                <span>@L["SO:CustomerClass"] *</span>
+                <PromoLookupSelect Items="Lookups.CustomerClasses" Value="draft.CustomerClassId" Label="@L["SO:CustomerClass"]"
+                                   TestId="customer-class" ValueChanged="id => draft.CustomerClassId = id.GetValueOrDefault()" />
+            </div>
+            <div class="promo-dialog-field">
+                <span>@L["SO:SalesChannel"] *</span>
+                <PromoLookupSelect Items="Lookups.SalesChannels" Value="draft.SalesChannelId" Label="@L["SO:SalesChannel"]"
+                                   TestId="customer-channel" ValueChanged="id => draft.SalesChannelId = id.GetValueOrDefault()" />
+            </div>
+            <div class="promo-dialog-field">
+                <span>@L["SO:Territory"] *</span>
+                <PromoLookupSelect Items="Lookups.Territories" Value="draft.TerritoryId" Label="@L["SO:Territory"]"
+                                   TestId="customer-territory" ValueChanged="id => draft.TerritoryId = id.GetValueOrDefault()" />
+            </div>
+            <div class="promo-dialog-field">
+                <span>@L["SO:SalesPerson"]</span>
+                <PromoLookupSelect Items="SalesPeople" Value="draft.SalesPersonId" Label="@L["SO:SalesPerson"]"
+                                   Disabled="@(draft.CompanyId == Guid.Empty)" TestId="customer-salesperson"
+                                   Placeholder="@(draft.CompanyId == Guid.Empty ? "SO:ChooseDistributorFirst" : "PromoUI:ChooseValue")"
+                                   ValueChanged="id => draft.SalesPersonId = id" />
+            </div>
+            <label class="promo-dialog-wide">@L["SO:Address"]
+                <textarea class="form-control form-control-sm" rows="2" maxlength="512" data-test-id="customer-address"
+                          @bind="draft.Address" @bind:event="oninput"></textarea>
+            </label>
+        }
+    </Fields>
+</CatalogScreen>
+
+@code {
+    private CustomerLookupsDto Lookups { get; set; } = new([], [], [], [], []);
+    // Chỉ nhân viên bán của nhà phân phối đã chọn.
+    private IReadOnlyList<PromotionLookupDto> SalesPeople =>
+        Lookups.SalesPeople.Where(x => x.ParentId == Draft?.CompanyId).ToList();
+
+    protected override string Permission => AbpDemoPermissions.Customers.Default;
+    protected override async Task PrepareAsync() => Lookups = await Customers.GetLookupsAsync();
+    protected override Task<PagedResultDto<CustomerDto>> FetchAsync(CatalogListInput input) => Customers.GetListAsync(input);
+    protected override SaveCustomerDto NewDraft() => new();
+    protected override SaveCustomerDto DraftOf(CustomerDto item) => new()
+    {
+        Code = item.Code, Name = item.Name, CompanyId = item.CompanyId, CustomerClassId = item.CustomerClassId,
+        SalesChannelId = item.SalesChannelId, TerritoryId = item.TerritoryId, SalesPersonId = item.SalesPersonId,
+        Address = item.Address
+    };
+    protected override Task StoreAsync(Guid? id, SaveCustomerDto draft) =>
+        id is { } key ? Customers.UpdateAsync(key, draft) : Customers.CreateAsync(draft);
+    protected override Task RemoveAsync(Guid id) => Customers.DeleteAsync(id);
+
+    private void ChangeCompany(Guid? id)
+    {
+        if (Draft is not { } draft)
+            return;
+        draft.CompanyId = id.GetValueOrDefault();
+        if (SalesPeople.All(x => x.Id != draft.SalesPersonId))
+            draft.SalesPersonId = null;
+    }
+}

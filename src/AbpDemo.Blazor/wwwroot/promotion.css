@@ -357,3 +357,18 @@ button.promo-chip:not(:disabled):hover { border-color: var(--promo-accent); }
     .promo-totals { grid-template-columns: minmax(0, 1fr); }
     .promo-comment-entry { flex-wrap: wrap; }
 }
+
+/* Danh mục */
+.promo-page .catalog-grid :is(th, td):first-child { white-space: nowrap; }
+.promo-page .catalog-grid .catalog-actions { white-space: nowrap; width: 1%; text-align: end; }
+.promo-page .catalog-actions .btn + .btn { margin-inline-start: .35rem; }
+.promo-page .catalog-customers { min-width: 52rem; }
+.promo-dialog-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem .8rem; min-width: 0; border: 0; padding: 0; margin: 0; }
+.promo-dialog-fields > * { min-width: 0; margin: 0; }
+.promo-dialog-fields :is(label, .promo-dialog-field > span) { font-size: .84rem; font-weight: 550; }
+.promo-dialog-fields .promo-dialog-field > span { display: block; }
+.promo-dialog-fields :is(label > input:not([type=checkbox]), label > textarea, .promo-dialog-field > select) { margin-top: .25rem; }
+.promo-dialog-wide { grid-column: 1 / -1; }
+@media (max-width: 560px) {
+    .promo-dialog-fields { grid-template-columns: minmax(0, 1fr); }
+}

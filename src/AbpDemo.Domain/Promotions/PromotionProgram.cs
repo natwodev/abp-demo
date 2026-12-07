@@ -1,0 +1,63 @@
+using System;
+using Volo.Abp;
+using Volo.Abp.Domain.Entities.Auditing;
+
+namespace AbpDemo.Promotions;
+
+public class PromotionProgram(Guid id) : FullAuditedAggregateRoot<Guid>(id)
+{
+    public string Code { get; set; } = "";
+    public string Description { get; set; } = "";
+    public PromotionType PromotionType { get; set; }
+    public string ApplyFor { get; set; } = "C";
+    public PromoBy PromoBy { get; set; }
+    public BreakBy BreakBy { get; set; }
+    public bool PromoEndDate { get; set; }
+    public DateOnly FromDate { get; set; }
+    public DateOnly? ToDate { get; set; }
+    public PromotionStatus Status { get; private set; }
+    public int DocStatus { get; private set; }
+    public int PromoPriorityOrder { get; set; } = 100;
+    public SelectionMode SelectionMode { get; set; }
+    public string? ExclusivityGroupCode { get; set; }
+    public bool AutoAddFreeItem { get; set; }
+    public bool ApplyOnlyThisPromo { get; set; }
+    public bool FirstOrderByCustomer { get; set; }
+    public bool FirstOrderByPromoProgram { get; set; }
+    public bool DeductDiscountedAmountOfQuantity { get; set; }
+    public bool PopupToSelectFreeItem { get; set; }
+    public bool AllowInSuggestions { get; set; }
+    public ThresholdType? SuggestionThresholdType { get; set; }
+    public decimal? SuggestionThresholdValue { get; set; }
+    public string RuleTreeJson { get; private set; } = PromotionRules.DefaultJson;
+    public string RuleTreeVersion { get; private set; } = PromotionRules.Version;
+    public string RuleHash { get; private set; } = "";
+
+    internal void SetRules(string json, string hash)
+    {
+        RuleTreeJson = json;
+        RuleTreeVersion = PromotionRules.Version;
+        RuleHash = hash;
+    }
+
+    public void EnsureOpen()
+    {
+        if (Status != PromotionStatus.Open)
+            throw new BusinessException(PromotionErrorCodes.PromotionOpenRequired);
+    }
+
+    public void Complete()
+    {
+        EnsureOpen();
+        Status = PromotionStatus.Completed;
+        DocStatus = 1;
+    }
+
+    public void Cancel()
+    {
+        if (Status != PromotionStatus.Completed)
+            throw new BusinessException(PromotionErrorCodes.PromotionCompletedRequired);
+        Status = PromotionStatus.Cancelled;
+        DocStatus = 2;
+    }
+}

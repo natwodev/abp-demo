@@ -1,0 +1,270 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+using AbpDemo.Permissions;
+using Microsoft.AspNetCore.Authorization;
+using Volo.Abp;
+using Volo.Abp.Application.Dtos;
+using Volo.Abp.Data;
+using Volo.Abp.Domain.Entities;
+using Volo.Abp.Domain.Repositories;
+using Volo.Abp.Identity;
+using Volo.Abp.Uow;
+
+namespace AbpDemo.Promotions;
+
+[Authorize(AbpDemoPermissions.Promotions.Default)]
+public class PromotionAppService(PromotionManager manager, PromotionRuleValidator validator) : AbpDemoAppService, IPromotionAppService
+{
+    private IRepository<T, Guid> Repository<T>() where T : class, IEntity<Guid> =>
+        LazyServiceProvider.LazyGetRequiredService<IRepository<T, Guid>>();
+
+    public virtual async Task<PagedResultDto<PromotionListItemDto>> GetListAsync(PromotionListInput input)
+    {
+        var query = await Repository<PromotionProgram>().GetQueryableAsync();
+        if (input.PromotionType.HasValue)
+            query = query.Where(x => x.PromotionType == input.PromotionType);
+        if (input.Status.HasValue)
+            query = query.Where(x => x.Status == input.Status);
+        if (!string.IsNullOrWhiteSpace(input.Search))
+        {
+            var term = input.Search.Trim().ToUpperInvariant();
+            query = query.Where(x => x.Code.Contains(term) || x.Description.ToUpper().Contains(term));
+        }
+        var count = await AsyncExecuter.LongCountAsync(query);
+        var page = await AsyncExecuter.ToListAsync(query.OrderBy(x => x.Code)
+            .Skip(input.SkipCount).Take(input.MaxResultCount));
+        return new(count, page.Select(x => new PromotionListItemDto(x.Id, x.Code, x.Description, x.PromotionType,
+            x.PromoBy, x.BreakBy, x.FromDate, x.ToDate, x.Status, x.DocStatus, x.ConcurrencyStamp)).ToList());
+    }
+
+    public virtual async Task<PromotionDto> GetAsync(Guid id) => await MapAsync(await Repository<PromotionProgram>().GetAsync(id));
+
+    public virtual Task<PromotionDto> GetNewAsync()
+    {
+        var today = DateOnly.FromDateTime(Clock.Now);
+        return Task.FromResult(new PromotionDto { ApplyFor = "C", FromDate = today, ToDate = today.AddDays(30) });
+    }
+
+    [Authorize(AbpDemoPermissions.Promotions.Create)]
+    [UnitOfWork(true)]
+    public virtual async Task<PromotionDto> CreateAsync(SavePromotionDto input)
+    {
+        var program = new PromotionProgram(GuidGenerator.Create());
+        var sourceId = input.DuplicateSourceId;
+        if (sourceId.HasValue)
+        {
+            await AuthorizationService.CheckAsync(AbpDemoPermissions.Promotions.Duplicate);
+            await Repository<PromotionProgram>().GetAsync(sourceId.Value);
+        }
+        await SaveAsync(program, input, true);
+        await RecordAsync(program.Id, sourceId.HasValue ? PromotionAction.Duplicated : PromotionAction.Created, sourceId?.ToString());
+        await CurrentUnitOfWork!.SaveChangesAsync();
+        return await MapAsync(program);
+    }
+
+    [Authorize(AbpDemoPermissions.Promotions.Update)]
+    [UnitOfWork(true)]
+    public virtual async Task<PromotionDto> UpdateAsync(Guid id, SavePromotionDto input)
+    {
+        var program = await VersionedAsync(id, input.ConcurrencyStamp);
+        await SaveAsync(program, input, false);
+        await RecordAsync(id, PromotionAction.Updated);
+        await CurrentUnitOfWork!.SaveChangesAsync();
+        return await MapAsync(program);
+    }
+
+    [Authorize(AbpDemoPermissions.Promotions.Duplicate)]
+    public virtual async Task<PromotionDto> GetDuplicateAsync(Guid id)
+    {
+        var draft = await GetAsync(id);
+        draft.Id = Guid.Empty;
+        draft.Code = "";
+        draft.ConcurrencyStamp = null;
+        draft.Status = PromotionStatus.Open;
+        draft.DocStatus = 0;
+        draft.CreationTime = default;
+        draft.DuplicateSourceId = id;
+        foreach (var tier in draft.Breaks)
+        {
+            tier.Id = Guid.Empty;
+            foreach (var gift in tier.FreeItems)
+                gift.Id = Guid.Empty;
+        }
+        return draft;
+    }
+
+    [Authorize(AbpDemoPermissions.Promotions.Complete)]
+    [UnitOfWork(true)]
+    public virtual async Task<PromotionDto> CompleteAsync(Guid id, PromotionVersionDto input)
+    {
+        var program = await VersionedAsync(id, input.ConcurrencyStamp);
+        program.Complete();
+        return await ChangeStatusAsync(program, PromotionAction.Completed);
+    }
+
+    [Authorize(AbpDemoPermissions.Promotions.Cancel)]
+    [UnitOfWork(true)]
+    public virtual async Task<PromotionDto> CancelAsync(Guid id, PromotionVersionDto input)
+    {
+        var program = await VersionedAsync(id, input.ConcurrencyStamp);
+        program.Cancel();
+        return await ChangeStatusAsync(program, PromotionAction.Cancelled);
+    }
+
+    [Authorize(AbpDemoPermissions.Promotions.Delete)]
+    [UnitOfWork(true)]
+    public virtual async Task DeleteAsync(Guid id, string concurrencyStamp) =>
+        await manager.DeleteAsync(await VersionedAsync(id, concurrencyStamp));
+
+    public virtual Task<PromotionRuleValidationDto> ValidateRuleAsync(ValidatePromotionRuleDto input)
+    {
+        var (_, issues) = validator.Validate(input.PromotionType, input.RuleTreeJson);
+        return Task.FromResult(new PromotionRuleValidationDto(issues.Count == 0,
+            issues.Select(x => new PromotionRuleIssueDto(x.Path, x.Code, L[PromotionErrorCodes.Prefix + x.Code].Value.Replace("{Path}", x.Path, StringComparison.Ordinal))).ToList()));
+    }
+
+    public virtual async Task<IReadOnlyList<PromotionPresetDto>> GetPresetsAsync(PromotionType? type = null)
+    {
+        var userId = CurrentUser.Id;
+        return (await Repository<PromotionPredicatePreset>().GetListAsync(x =>
+            (x.IsShared || x.CreatorId == userId) && (!type.HasValue || x.PromotionType == type)))
+            .OrderBy(x => x.Name).Select(ToPreset).ToList();
+    }
+
+    [Authorize(AbpDemoPermissions.Promotions.Presets)]
+    [UnitOfWork(true)]
+    public virtual async Task<PromotionPresetDto> CreatePresetAsync(SavePromotionPresetDto input)
+    {
+        var name = input.Name?.Trim() ?? "";
+        if (name.Length is 0 or > 128 || input.Description?.Length > 500 || !Enum.IsDefined(input.PromotionType))
+            throw new BusinessException(PromotionErrorCodes.PromotionPresetInvalid);
+        manager.ValidateRules(input.PromotionType, input.RuleTreeJson);
+        var item = new PromotionPredicatePreset(GuidGenerator.Create())
+        {
+            Name = name, Description = input.Description?.Trim(), PromotionType = input.PromotionType,
+            RuleTreeJson = input.RuleTreeJson, IsShared = input.IsShared
+        };
+        await Repository<PromotionPredicatePreset>().InsertAsync(item, autoSave: true);
+        return ToPreset(item);
+    }
+
+    [Authorize(AbpDemoPermissions.Promotions.Presets)]
+    [UnitOfWork(true)]
+    public virtual async Task DeletePresetAsync(Guid id)
+    {
+        var item = await Repository<PromotionPredicatePreset>().GetAsync(id);
+        if (!item.IsShared && item.CreatorId != CurrentUser.Id)
+            throw new EntityNotFoundException(typeof(PromotionPredicatePreset), id);
+        await Repository<PromotionPredicatePreset>().DeleteAsync(item);
+    }
+
+    public virtual async Task<IReadOnlyList<PromotionCommentDto>> GetCommentsAsync(Guid id)
+    {
+        await Repository<PromotionProgram>().GetAsync(id);
+        var rows = await Repository<PromotionComment>().GetListAsync(x => x.PromotionProgramId == id);
+        var users = await NamesAsync(rows.Select(x => x.CreatorId));
+        return rows.OrderByDescending(x => x.CreationTime).Select(x => new PromotionCommentDto(x.Id, x.Text,
+            x.CreationTime, x.CreatorId, Name(x.CreatorId, users))).ToList();
+    }
+
+    [Authorize(AbpDemoPermissions.Promotions.Comment)]
+    [UnitOfWork(true)]
+    public virtual async Task<PromotionCommentDto> AddCommentAsync(Guid id, AddPromotionCommentDto input)
+    {
+        await Repository<PromotionProgram>().GetAsync(id);
+        var comment = input.Text?.Trim() ?? "";
+        if (comment.Length is 0 or > 2000)
+            throw new BusinessException(PromotionErrorCodes.PromotionCommentInvalid);
+        var row = new PromotionComment(GuidGenerator.Create()) { PromotionProgramId = id, Text = comment };
+        await Repository<PromotionComment>().InsertAsync(row, autoSave: true);
+        return new(row.Id, row.Text, row.CreationTime, row.CreatorId, CurrentUser.UserName);
+    }
+
+    public virtual async Task<IReadOnlyList<PromotionHistoryDto>> GetHistoryAsync(Guid id)
+    {
+        await Repository<PromotionProgram>().GetAsync(id);
+        var rows = await Repository<PromotionHistory>().GetListAsync(x => x.PromotionProgramId == id);
+        var users = await NamesAsync(rows.Select(x => x.CreatorId));
+        return rows.OrderByDescending(x => x.CreationTime).Select(x => new PromotionHistoryDto(x.Id, x.Action,
+            x.Note, x.CreationTime, x.CreatorId, Name(x.CreatorId, users))).ToList();
+    }
+
+    private async Task SaveAsync(PromotionProgram program, SavePromotionDto input, bool isNew)
+    {
+        PromotionMapping.Apply(input, program);
+        var breaks = new List<PromotionBreak>();
+        var gifts = new List<PromotionFreeItem>();
+        foreach (var row in input.Breaks ?? [])
+        {
+            if (row is null)
+                throw new BusinessException(PromotionErrorCodes.PromotionBreakInvalid).WithData("Idx", breaks.Count + 1);
+            var tier = new PromotionBreak(GuidGenerator.Create())
+            {
+                PromotionProgramId = program.Id, Idx = breaks.Count + 1, Description = row.Description?.Trim() ?? "",
+                BreakValue = row.BreakValue, Discount = row.Discount, UpperLimit = row.UpperLimit,
+                MaxCount = row.MaxCount, PromotionBudgetId = row.PromotionBudgetId,
+                SuggestedThresholdType = row.SuggestedThresholdType, SuggestedThresholdValue = row.SuggestedThresholdValue
+            };
+            breaks.Add(tier);
+            var idx = 0;
+            foreach (var gift in row.FreeItems ?? [])
+            {
+                if (gift is null)
+                    throw new BusinessException(PromotionErrorCodes.PromotionGiftInvalid).WithData("Idx", idx + 1);
+                gifts.Add(new(GuidGenerator.Create())
+                {
+                    PromotionProgramId = program.Id, PromotionBreakId = tier.Id, Idx = ++idx,
+                    ProductId = gift.ProductId, UomId = gift.UomId, Quantity = gift.Quantity,
+                    WarehouseId = gift.WarehouseId, WarehouseLocationId = gift.WarehouseLocationId
+                });
+            }
+        }
+        await manager.SaveAsync(program, input.RuleTreeJson, breaks, gifts,
+            (input.ExcludedPromotionIds ?? []).ToHashSet(), isNew);
+    }
+
+    private async Task<PromotionDto> MapAsync(PromotionProgram program)
+    {
+        var id = program.Id;
+        return PromotionMapping.ToDto(program,
+            await Repository<PromotionBreak>().GetListAsync(x => x.PromotionProgramId == id),
+            await Repository<PromotionFreeItem>().GetListAsync(x => x.PromotionProgramId == id),
+            (await Repository<PromotionExclusion>().GetListAsync(x => x.PromotionProgramId == id))
+                .Select(x => x.ExcludedPromotionProgramId));
+    }
+
+    private async Task<PromotionProgram> VersionedAsync(Guid id, string? stamp)
+    {
+        var program = await Repository<PromotionProgram>().GetAsync(id);
+        if (string.IsNullOrWhiteSpace(stamp) || program.ConcurrencyStamp != stamp)
+            throw new AbpDbConcurrencyException(L["AbpDemo:PromotionConcurrency"]);
+        return program;
+    }
+
+    private async Task<PromotionDto> ChangeStatusAsync(PromotionProgram program, PromotionAction action)
+    {
+        await Repository<PromotionProgram>().UpdateAsync(program);
+        await RecordAsync(program.Id, action);
+        await CurrentUnitOfWork!.SaveChangesAsync();
+        return await MapAsync(program);
+    }
+
+    private Task<PromotionHistory> RecordAsync(Guid id, PromotionAction action, string? note = null) =>
+        Repository<PromotionHistory>().InsertAsync(new(GuidGenerator.Create())
+            { PromotionProgramId = id, Action = action, Note = note });
+
+    private static PromotionPresetDto ToPreset(PromotionPredicatePreset x) =>
+        new(x.Id, x.Name, x.Description, x.PromotionType, x.RuleTreeJson, x.IsShared, x.CreationTime);
+
+    private async Task<Dictionary<Guid, string>> NamesAsync(IEnumerable<Guid?> ids)
+    {
+        var keys = ids.OfType<Guid>().Distinct().ToArray();
+        var users = await Repository<IdentityUser>().GetListAsync(x => keys.Contains(x.Id));
+        return users.ToDictionary(x => x.Id, x => x.UserName);
+    }
+
+    private static string? Name(Guid? id, Dictionary<Guid, string> users) =>
+        id.HasValue ? users.GetValueOrDefault(id.Value) : null;
+}

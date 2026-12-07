@@ -51,6 +51,7 @@ public class AbpDemoDomainSharedModule : AbpModule
 
             options.DefaultResourceType = typeof(AbpDemoResource);
             
+            options.Languages.Add(new LanguageInfo("vi", "vi", "Tiếng Việt"));
             options.Languages.Add(new LanguageInfo("en", "en", "English")); 
             options.Languages.Add(new LanguageInfo("ar", "ar", "Arabic")); 
             options.Languages.Add(new LanguageInfo("zh-Hans", "zh-Hans", "Chinese (Simplified)")); 

@@ -1,3 +1,6 @@
+using AbpDemo.Catalog;
+using AbpDemo.Promotions;
+using AbpDemo.Sales;
 using Microsoft.EntityFrameworkCore;
 using Volo.Abp.AuditLogging.EntityFrameworkCore;
 using Volo.Abp.BackgroundJobs.EntityFrameworkCore;
@@ -25,7 +28,40 @@ public class AbpDemoDbContext :
     ITenantManagementDbContext,
     IIdentityDbContext
 {
-    /* Add DbSet properties for your Aggregate Roots / Entities here. */
+    public DbSet<UnitOfMeasure> UnitOfMeasures { get; set; }
+    public DbSet<ProductClass> ProductClasses { get; set; }
+    public DbSet<Product> Products { get; set; }
+    public DbSet<ProductUom> ProductUoms { get; set; }
+    public DbSet<ProductGroup> ProductGroups { get; set; }
+    public DbSet<ProductGroupItem> ProductGroupItems { get; set; }
+    public DbSet<Territory> Territories { get; set; }
+    public DbSet<SalesChannel> SalesChannels { get; set; }
+    public DbSet<PromotionChannel> PromotionChannels { get; set; }
+    public DbSet<Company> Companies { get; set; }
+    public DbSet<SalesPerson> SalesPersons { get; set; }
+    public DbSet<CustomerClass> CustomerClasses { get; set; }
+    public DbSet<Customer> Customers { get; set; }
+    public DbSet<CustomerGroup> CustomerGroups { get; set; }
+    public DbSet<CustomerGroupItem> CustomerGroupItems { get; set; }
+    public DbSet<Warehouse> Warehouses { get; set; }
+    public DbSet<WarehouseLocation> WarehouseLocations { get; set; }
+    public DbSet<ProductWarehouse> ProductWarehouses { get; set; }
+    public DbSet<PromotionProgram> PromotionPrograms { get; set; }
+    public DbSet<PromotionBreak> PromotionBreaks { get; set; }
+    public DbSet<PromotionFreeItem> PromotionFreeItems { get; set; }
+    public DbSet<PromotionExclusion> PromotionExclusions { get; set; }
+    public DbSet<PromotionProduct> PromotionProducts { get; set; }
+    public DbSet<PromotionProductBundle> PromotionProductBundles { get; set; }
+    public DbSet<PromotionDimension> PromotionDimensions { get; set; }
+    public DbSet<PromotionPredicatePreset> PromotionPredicatePresets { get; set; }
+    public DbSet<PromotionBudget> PromotionBudgets { get; set; }
+    public DbSet<PromotionBudgetAllocation> PromotionBudgetAllocations { get; set; }
+    public DbSet<PromotionComment> PromotionComments { get; set; }
+    public DbSet<PromotionHistory> PromotionHistories { get; set; }
+    public DbSet<SalesOrder> SalesOrders { get; set; }
+    public DbSet<SalesOrderLine> SalesOrderLines { get; set; }
+    public DbSet<SalesOrderDiscount> SalesOrderDiscounts { get; set; }
+    public DbSet<PromotionApplicationLog> PromotionApplicationLogs { get; set; }
 
 
     #region Entities from the modules
@@ -79,13 +115,6 @@ public class AbpDemoDbContext :
         builder.ConfigureTenantManagement();
         builder.ConfigureBlobStoring();
 
-        /* Configure your own tables/entities inside here */
-
-        //builder.Entity<YourEntity>(b =>
-        //{
-        //    b.ToTable(AbpDemoConsts.DbTablePrefix + "YourEntities", AbpDemoConsts.DbSchema);
-        //    b.ConfigureByConvention(); //auto configure for the base class props
-        //    //...
-        //});
+        builder.ConfigurePromotions();
     }
 }

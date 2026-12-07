@@ -1,0 +1,132 @@
+using System;
+using Volo.Abp.Domain.Entities;
+using Volo.Abp.Domain.Entities.Auditing;
+
+namespace AbpDemo.Catalog;
+
+public class UnitOfMeasure(Guid id) : Entity<Guid>(id)
+{
+    public string Code { get; set; } = "";
+    public string Name { get; set; } = "";
+}
+
+public class ProductClass(Guid id) : Entity<Guid>(id)
+{
+    public string Code { get; set; } = "";
+    public string Name { get; set; } = "";
+    public Guid? ParentId { get; set; }
+}
+
+public class Product(Guid id) : Entity<Guid>(id)
+{
+    public string Code { get; set; } = "";
+    public string Name { get; set; } = "";
+    public Guid ProductClassId { get; set; }
+    public Guid BaseUomId { get; set; }
+    public decimal SalesPrice { get; set; }
+    public bool IsActive { get; set; } = true;
+}
+
+public class ProductUom(Guid id) : Entity<Guid>(id)
+{
+    public Guid ProductId { get; set; }
+    public Guid UomId { get; set; }
+    public decimal ConversionRate { get; set; }
+}
+
+public class ProductGroup(Guid id) : Entity<Guid>(id)
+{
+    public string Code { get; set; } = "";
+    public string Name { get; set; } = "";
+}
+
+public class ProductGroupItem(Guid id) : Entity<Guid>(id)
+{
+    public Guid ProductGroupId { get; set; }
+    public Guid ProductId { get; set; }
+}
+
+public class Territory(Guid id) : Entity<Guid>(id)
+{
+    public string Code { get; set; } = "";
+    public string Name { get; set; } = "";
+    public Guid? ParentId { get; set; }
+}
+
+public class SalesChannel(Guid id) : Entity<Guid>(id)
+{
+    public string Code { get; set; } = "";
+    public string Name { get; set; } = "";
+    public Guid? ParentId { get; set; }
+}
+
+public class PromotionChannel(Guid id) : Entity<Guid>(id)
+{
+    public string Code { get; set; } = "";
+    public string Name { get; set; } = "";
+}
+
+public class Company(Guid id) : Entity<Guid>(id)
+{
+    public string Code { get; set; } = "";
+    public string Name { get; set; } = "";
+    public Guid? TerritoryId { get; set; }
+}
+
+public class SalesPerson(Guid id) : Entity<Guid>(id)
+{
+    public string Code { get; set; } = "";
+    public string Name { get; set; } = "";
+    public Guid CompanyId { get; set; }
+}
+
+public class CustomerClass(Guid id) : Entity<Guid>(id)
+{
+    public string Code { get; set; } = "";
+    public string Name { get; set; } = "";
+}
+
+public class Customer(Guid id) : Entity<Guid>(id)
+{
+    public string Code { get; set; } = "";
+    public string Name { get; set; } = "";
+    public Guid CustomerClassId { get; set; }
+    public Guid SalesChannelId { get; set; }
+    public Guid TerritoryId { get; set; }
+    public Guid CompanyId { get; set; }
+    public Guid? SalesPersonId { get; set; }
+    public string? Address { get; set; }
+}
+
+public class CustomerGroup(Guid id) : Entity<Guid>(id)
+{
+    public string Code { get; set; } = "";
+    public string Name { get; set; } = "";
+}
+
+public class CustomerGroupItem(Guid id) : Entity<Guid>(id)
+{
+    public Guid CustomerGroupId { get; set; }
+    public Guid CustomerId { get; set; }
+}
+
+public class Warehouse(Guid id) : Entity<Guid>(id)
+{
+    public string Code { get; set; } = "";
+    public string Name { get; set; } = "";
+    public Guid CompanyId { get; set; }
+}
+
+public class WarehouseLocation(Guid id) : Entity<Guid>(id)
+{
+    public string Code { get; set; } = "";
+    public string Name { get; set; } = "";
+    public Guid WarehouseId { get; set; }
+}
+
+public class ProductWarehouse(Guid id) : Entity<Guid>(id)
+{
+    public Guid ProductId { get; set; }
+    public Guid WarehouseId { get; set; }
+    public decimal QuantityOnHand { get; set; }
+}

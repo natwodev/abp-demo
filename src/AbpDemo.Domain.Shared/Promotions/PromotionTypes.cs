@@ -1,0 +1,86 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace AbpDemo.Promotions;
+
+public enum PromotionType { D, G, L }
+public enum PromoBy { A, Q, AQ, P }
+public enum BreakBy { A, Q }
+public enum PromotionStatus { Open, Completed, Cancelled }
+public enum SelectionMode { Stack, BestDeal }
+public enum ThresholdType { Percent, Quantity, Amount, Never }
+public enum DimensionType { Flat, Hierarchy, Computed, ManyToMany }
+public enum ProductBasedType { None, Product, ProductGroup }
+public enum BudgetAllocationTarget { Company, Salesperson }
+public enum BudgetUnit { Amount, Quantity, Portion }
+public enum BudgetStatus { Open, Completed }
+public enum PromotionAction { Created, Updated, Completed, Cancelled, Duplicated }
+public enum SalesOrderStatus { Confirmed, Cancelled }
+public enum PromotionChangeType { Apply, NoOp }
+public enum PromotionReason
+{
+    PromotionInactive, NotYetActive, Expired, NotFirstOrder, AlreadyUsed, Excluded,
+    ExclusivityConflict, ExclusivityGroup, NotBestDeal, RuleNotMatched, MustHaveMissing,
+    AmountBelowBreakpoint, QuantityBelowBreakpoint, BudgetExhausted, DiscountExceedsAmount,
+    OutOfStock, ConfigurationError
+}
+
+public static class PromotionRules
+{
+    public const string Version = "1.0";
+    public const string BaseUom = "BASE";
+    public const string DefaultJson = """{"version":"1.0","root":{"type":"ANY","children":[{"type":"ALL","children":[]}]}}""";
+    public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
+    {
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
+    };
+    public static IReadOnlyList<string> Weekdays { get; } = Array.AsReadOnly(new[]
+        { "SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT" });
+
+    public static bool AcceptsBudget(PromoBy promoBy, BudgetUnit unit) =>
+        promoBy == PromoBy.AQ || unit == BudgetUnit.Portion ||
+        (promoBy == PromoBy.Q ? unit == BudgetUnit.Quantity : unit == BudgetUnit.Amount);
+
+    public static bool IsProductDimension(string? dimension) =>
+        dimension is "PRODUCT" or "PRODUCT_CLASS" or "PRODUCT_GROUP";
+
+    private static DimensionDefinition Flat(string code, params string[] operators) =>
+        new(code, DimensionType.Flat, ProductBasedType.None, operators, ["D", "G", "L"]);
+    private static DimensionDefinition Computed(string code) =>
+        new(code, DimensionType.Computed, ProductBasedType.None, ["IN", "NOT_IN"], ["D", "G", "L"]);
+
+    public static IReadOnlyList<DimensionDefinition> Dimensions { get; } = Array.AsReadOnly<DimensionDefinition>(
+    [
+        Flat("COMPANY", "IN", "NOT_IN", "MATCH", "EXISTS"),
+        Flat("CUSTOMER", "IN", "NOT_IN", "EXISTS"),
+        new("CUSTOMER_GROUP", DimensionType.ManyToMany, ProductBasedType.None, ["IN", "NOT_IN"], ["L"]),
+        Flat("CUSTOMER_PRICE_CLASS", "IN", "NOT_IN", "MATCH", "EXISTS"),
+        Computed("DATE_RANGE"),
+        Computed("DAY_OF_WEEK"),
+        Flat("LOCATION", "IN", "NOT_IN"),
+        new("PRODUCT", DimensionType.Flat, ProductBasedType.Product, ["IN", "NOT_IN", "MATCH", "EXISTS"], ["G", "L"]),
+        new("PRODUCT_CLASS", DimensionType.Hierarchy, ProductBasedType.None, ["IN", "NOT_IN", "MATCH", "EXISTS"], ["G", "L"]),
+        new("PRODUCT_GROUP", DimensionType.ManyToMany, ProductBasedType.ProductGroup, ["IN", "NOT_IN"], ["D", "G", "L"]),
+        Flat("PROMOTION_CHANNEL", "IN", "NOT_IN"),
+        new("SALES_CHANNEL", DimensionType.Hierarchy, ProductBasedType.None, ["IN", "NOT_IN", "MATCH", "EXISTS"], ["D", "G", "L"]),
+        Flat("SALES_PERSON", "IN", "NOT_IN"),
+        new("TERRITORY", DimensionType.Hierarchy, ProductBasedType.None, ["IN", "NOT_IN", "MATCH", "EXISTS"], []),
+        Computed("TIME_OF_DAY")
+    ]);
+}
+
+public sealed record DimensionDefinition(string Code, DimensionType Type, ProductBasedType ProductBased,
+    IReadOnlyList<string> Operators, IReadOnlyList<string> AllowedTypes)
+{
+    public bool Allows(PromotionType type) => AllowedTypes.Count == 0 || AllowedTypes.Contains(type.ToString());
+}
+
+public sealed record RuleTree(string? Version, RuleNode? Root);
+public sealed record RuleNode(string? Type, IReadOnlyList<RuleNode?>? Children = null, string? Dimension = null,
+    string? Operator = null, string? UomCode = null, IReadOnlyList<RuleValue?>? Values = null);
+public sealed record RuleValue(string? Id = null, string? Code = null, string? Name = null,
+    decimal? Quantity = null, string? UomCode = null);
+public sealed record RuleIssue(string Path, string Code);

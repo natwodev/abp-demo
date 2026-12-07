@@ -1,0 +1,195 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Threading.Tasks;
+using AbpDemo.Catalog;
+using Volo.Abp;
+using Volo.Abp.Data;
+using Volo.Abp.Domain.Entities;
+using Volo.Abp.Domain.Repositories;
+using Volo.Abp.Domain.Services;
+using Volo.Abp.Uow;
+
+namespace AbpDemo.Promotions;
+
+public class PromotionManager(PromotionRuleValidator validator, PromotionCatalog catalog) : DomainService
+{
+    private IRepository<T, Guid> Repository<T>() where T : class, IEntity<Guid> =>
+        LazyServiceProvider.LazyGetRequiredService<IRepository<T, Guid>>();
+
+    public async Task SaveAsync(PromotionProgram program, string rules, IReadOnlyList<PromotionBreak> breaks,
+        IReadOnlyList<PromotionFreeItem> gifts, IReadOnlySet<Guid> exclusions, bool isNew)
+    {
+        program.EnsureOpen();
+        program.Code = program.Code.Trim().ToUpperInvariant();
+        program.Description = program.Description.Trim();
+        program.ExclusivityGroupCode = program.ExclusivityGroupCode?.Trim().ToUpperInvariant();
+        if (program.Code.Length is 0 or > 32 || program.Description.Length is 0 or > 255 ||
+            program.FromDate == default || program.ApplyFor.Length is 0 or > 8 || program.ExclusivityGroupCode?.Length > 64 ||
+            !Enum.IsDefined(program.PromotionType) || !Enum.IsDefined(program.PromoBy) ||
+            !Enum.IsDefined(program.BreakBy) || !Enum.IsDefined(program.SelectionMode))
+            throw new BusinessException(PromotionErrorCodes.PromotionFields);
+        if (program.PromoEndDate)
+        {
+            program.ToDate ??= program.FromDate == DateOnly.MaxValue ? program.FromDate : program.FromDate.AddDays(1);
+            if (program.ToDate < program.FromDate)
+                throw new BusinessException(PromotionErrorCodes.PromotionDates);
+        }
+        else
+            program.ToDate = null;
+
+        ValidateThreshold(program.SuggestionThresholdType, program.SuggestionThresholdValue);
+        var code = program.Code;
+        var id = program.Id;
+        if (await CodeExistsAsync(code, id))
+            throw new BusinessException(PromotionErrorCodes.PromotionCodeExists).WithData("Code", code);
+
+        var tree = ValidateRules(program.PromotionType, rules);
+        var normalized = JsonSerializer.Serialize(tree, PromotionRules.Json);
+        program.SetRules(normalized, Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(normalized))));
+        var products = await catalog.GetProductsAsync();
+        var giftLookup = gifts.ToLookup(x => x.PromotionBreakId);
+        if (breaks.Count == 0)
+            throw new BusinessException(PromotionErrorCodes.PromotionBreakRequired);
+        var budgets = (await Repository<PromotionBudget>().GetListAsync()).ToDictionary(x => x.Id);
+        var warehouses = (await Repository<ProductWarehouse>().GetListAsync()).Select(x => (x.ProductId, x.WarehouseId)).ToHashSet();
+        var locations = (await Repository<WarehouseLocation>().GetListAsync()).ToDictionary(x => x.Id);
+        foreach (var tier in breaks)
+        {
+            if (string.IsNullOrWhiteSpace(tier.Description) || tier.Description.Length > 500 ||
+                tier.BreakValue <= 0 || !Fits(tier.BreakValue, 4) || tier.MaxCount < 0 ||
+                tier.UpperLimit < 0 || !Fits(tier.UpperLimit, 2) || !Fits(tier.Discount, 2) ||
+                (program.PromoBy != PromoBy.Q && tier.Discount <= 0) ||
+                (program.PromoBy == PromoBy.P && tier.Discount > 100))
+                throw new BusinessException(PromotionErrorCodes.PromotionBreakInvalid).WithData("Idx", tier.Idx);
+            ValidateThreshold(tier.SuggestedThresholdType, tier.SuggestedThresholdValue);
+
+            if (tier.PromotionBudgetId is { } budgetId &&
+                (!budgets.TryGetValue(budgetId, out var budget) || budget.Status != BudgetStatus.Completed ||
+                    program.FromDate < budget.FromDate || program.FromDate > budget.ToDate ||
+                    !PromotionRules.AcceptsBudget(program.PromoBy, budget.ApplyFor)))
+                throw new BusinessException(PromotionErrorCodes.PromotionBreakBudget).WithData("Idx", tier.Idx);
+            if (program.PromoBy is PromoBy.Q or PromoBy.AQ && !giftLookup[tier.Id].Any())
+                throw new BusinessException(PromotionErrorCodes.PromotionBreakGiftRequired).WithData("Idx", tier.Idx);
+        }
+
+        foreach (var gift in gifts)
+        {
+            if (gift.Quantity <= 0 || !Fits(gift.Quantity, 4) ||
+                !products.TryGetValue(gift.ProductId, out var product) || !product.Units.Any(x => x.Id == gift.UomId) ||
+                (gift.WarehouseId is { } warehouse && !warehouses.Contains((gift.ProductId, warehouse))) ||
+                (gift.WarehouseLocationId is { } location &&
+                    (!locations.TryGetValue(location, out var item) || item.WarehouseId != gift.WarehouseId)))
+                throw new BusinessException(PromotionErrorCodes.PromotionGiftInvalid).WithData("Idx", gift.Idx);
+        }
+
+        var excludedIds = exclusions.ToArray();
+        if (exclusions.Contains(id) || await Repository<PromotionProgram>().CountAsync(x => excludedIds.Contains(x.Id)) != exclusions.Count)
+            throw new BusinessException(PromotionErrorCodes.PromotionExclusionInvalid);
+
+        if (isNew)
+            await Repository<PromotionProgram>().InsertAsync(program);
+        else
+        {
+            // ABP advances the concurrency stamp when EF updates the aggregate itself.
+            // A change to only the breaks, gifts or exclusions must also update the aggregate.
+            var now = Clock.Now;
+            program.LastModificationTime = program.LastModificationTime is { } previous && previous >= now
+                ? previous.AddTicks(1)
+                : now;
+            await Repository<PromotionProgram>().UpdateAsync(program);
+            await ClearDetailsAsync(id);
+        }
+        await InsertAsync(breaks);
+        await InsertAsync(gifts);
+        await InsertAsync(exclusions.Select(x => new PromotionExclusion(GuidGenerator.Create())
+            { PromotionProgramId = id, ExcludedPromotionProgramId = x }));
+        var links = ProductLinks(tree.Root!, products.Values).Distinct().ToList();
+        if (program.PromotionType == PromotionType.G)
+            await InsertAsync(links.Select(x => new PromotionProductBundle(GuidGenerator.Create())
+                { PromotionProgramId = id, ProductId = x.ProductId, UomId = x.UomId, Quantity = x.Quantity }));
+        else
+            await InsertAsync(links.Select(x => new PromotionProduct(GuidGenerator.Create())
+                { PromotionProgramId = id, ProductId = x.ProductId, UomId = x.UomId, MinQuantity = x.Quantity }));
+    }
+
+    public async Task DeleteAsync(PromotionProgram program)
+    {
+        program.EnsureOpen();
+        await ClearDetailsAsync(program.Id);
+        await Repository<PromotionExclusion>().DeleteAsync(x => x.ExcludedPromotionProgramId == program.Id);
+        await Repository<PromotionProgram>().DeleteAsync(program);
+    }
+
+    public RuleTree ValidateRules(PromotionType type, string json)
+    {
+        var (tree, issues) = validator.Validate(type, json);
+        if (issues.FirstOrDefault() is { } issue)
+            throw new BusinessException(PromotionErrorCodes.Prefix + issue.Code).WithData("Path", issue.Path);
+        return tree!;
+    }
+
+    private async Task<bool> CodeExistsAsync(string code, Guid id)
+    {
+        using (LazyServiceProvider.LazyGetRequiredService<IDataFilter>().Disable<ISoftDelete>())
+            return await Repository<PromotionProgram>().AnyAsync(x => x.Code == code && x.Id != id);
+    }
+
+    private async Task ClearDetailsAsync(Guid id)
+    {
+        await Repository<PromotionFreeItem>().DeleteAsync(x => x.PromotionProgramId == id);
+        await Repository<PromotionBreak>().DeleteAsync(x => x.PromotionProgramId == id);
+        await Repository<PromotionExclusion>().DeleteAsync(x => x.PromotionProgramId == id);
+        await Repository<PromotionProduct>().DeleteAsync(x => x.PromotionProgramId == id);
+        await Repository<PromotionProductBundle>().DeleteAsync(x => x.PromotionProgramId == id);
+        await LazyServiceProvider.LazyGetRequiredService<IUnitOfWorkManager>().Current!.SaveChangesAsync();
+    }
+
+    private async Task InsertAsync<T>(IEnumerable<T> rows) where T : class, IEntity<Guid>
+    {
+        var items = rows.ToList();
+        if (items.Count > 0)
+            await Repository<T>().InsertManyAsync(items);
+    }
+
+    private static IEnumerable<(Guid ProductId, Guid? UomId, decimal? Quantity)> ProductLinks(
+        RuleNode node, IEnumerable<EngineProduct> products, bool negated = false)
+    {
+        if (node.Type == "MUST_HAVE" || (node.Type == "PREDICATE" && PromotionRules.IsProductDimension(node.Dimension)))
+        {
+            if (negated == (node.Operator != "NOT_IN"))
+                yield break;
+            var dimension = node.Type == "MUST_HAVE" ? "PRODUCT" : node.Dimension!;
+            foreach (var product in products)
+            {
+                var candidates = dimension == "PRODUCT" ? [new DimensionValue(product.Id, product.Code)]
+                    : product.Attributes.GetValueOrDefault(dimension) ?? [];
+                foreach (var value in node.Values!.Where(v => PromotionRuleEvaluator.MatchesAny([v], candidates)))
+                {
+                    var uom = product.FindUnit(value!.UomCode ?? node.UomCode ?? PromotionRules.BaseUom);
+                    yield return (product.Id, uom?.Id, value.Quantity);
+                }
+            }
+        }
+
+        foreach (var child in node.Children ?? [])
+            foreach (var link in ProductLinks(child!, products, negated ^ (node.Type == "NOT")))
+                yield return link;
+    }
+
+    public static bool Fits(decimal value, int scale) =>
+        decimal.Round(value, scale) == value &&
+        Math.Abs(value) < (scale == 2 ? 10_000_000_000_000_000m : 100_000_000_000_000m);
+
+    private static void ValidateThreshold(ThresholdType? type, decimal? value)
+    {
+        if ((type is null or ThresholdType.Never && value.HasValue) ||
+            (type.HasValue && !Enum.IsDefined(type.Value)) ||
+            (value is { } amount && (amount < 0 || !Fits(amount, 4))))
+            throw new BusinessException(PromotionErrorCodes.PromotionThreshold);
+    }
+
+}

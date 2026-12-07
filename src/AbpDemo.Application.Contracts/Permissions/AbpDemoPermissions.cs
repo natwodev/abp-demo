@@ -4,8 +4,24 @@ public static class AbpDemoPermissions
 {
     public const string GroupName = "AbpDemo";
 
+    public static class Promotions
+    {
+        public const string Default = GroupName + ".Promotions";
+        public const string Create = Default + ".Create";
+        public const string Update = Default + ".Update";
+        public const string Delete = Default + ".Delete";
+        public const string Complete = Default + ".Complete";
+        public const string Cancel = Default + ".Cancel";
+        public const string Duplicate = Default + ".Duplicate";
+        public const string Presets = Default + ".Presets";
+        public const string Comment = Default + ".Comment";
+        public const string Simulate = Default + ".Simulate";
+    }
 
-    
-    //Add your own permission names. Example:
-    //public const string MyPermission1 = GroupName + ".MyPermission1";
+    public static class SalesOrders
+    {
+        public const string Default = GroupName + ".SalesOrders";
+        public const string Create = Default + ".Create";
+        public const string Cancel = Default + ".Cancel";
+    }
 }

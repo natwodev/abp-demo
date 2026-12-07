@@ -1,0 +1,366 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Volo.Abp.Domain.Services;
+
+namespace AbpDemo.Promotions;
+
+public class PromotionEngine(PromotionRuleValidator validator, PromotionRuleEvaluator evaluator) : DomainService
+{
+    internal static decimal Money(decimal amount) => decimal.Round(amount, 2, MidpointRounding.AwayFromZero);
+
+    public EngineResult Calculate(EngineOrder order, IReadOnlyList<EngineOffer> offers, EngineResources resources)
+    {
+        var state = new PricingState(order);
+        var ordered = offers.OrderBy(x => x.Program.PromotionType switch
+            {
+                PromotionType.L => 0, PromotionType.G => 1, _ => 2
+            })
+            .ThenByDescending(x => x.Program.ApplyOnlyThisPromo)
+            .ThenBy(x => x.Program.PromoPriorityOrder)
+            .ThenBy(x => x.Program.CreationTime).ThenBy(x => x.Program.Code, StringComparer.Ordinal).ToList();
+
+        var estimates = ordered.Where(x => x.Program.SelectionMode == SelectionMode.BestDeal ||
+            !string.IsNullOrWhiteSpace(x.Program.ExclusivityGroupCode))
+            .ToDictionary(x => x.Program.Id, x => QuoteSafely(x, state, order, resources));
+        Guid? Winner(IEnumerable<EngineOffer> group) => group
+            .Where(x => estimates[x.Program.Id].Reason is null)
+            .OrderByDescending(x => Benefit(estimates[x.Program.Id], resources))
+            .FirstOrDefault()?.Program.Id;
+
+        var bestDeal = Winner(ordered.Where(x => x.Program.SelectionMode == SelectionMode.BestDeal));
+        var exclusive = ordered.Where(x => !string.IsNullOrWhiteSpace(x.Program.ExclusivityGroupCode))
+            .GroupBy(x => x.Program.ExclusivityGroupCode!, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(x => x.Key, x => Winner(x), StringComparer.OrdinalIgnoreCase);
+
+        var applied = new List<EngineApplied>();
+        var accepted = new List<EngineOffer>();
+        var rejected = new List<EngineRejected>();
+        var warnings = new List<EngineWarning>();
+        foreach (var offer in ordered)
+        {
+            var program = offer.Program;
+            var reason = Gate(program, order);
+            if (reason is null && accepted.Any(x => x.Exclusions.Contains(program.Id) ||
+                offer.Exclusions.Contains(x.Program.Id)))
+                reason = PromotionReason.Excluded;
+            if (reason is null && accepted.Any(x => x.Program.PromotionType == program.PromotionType &&
+                (x.Program.ApplyOnlyThisPromo || program.ApplyOnlyThisPromo)))
+                reason = PromotionReason.ExclusivityConflict;
+
+            if (reason is null && estimates.TryGetValue(program.Id, out var estimate) && estimate.Reason is null)
+            {
+                if (program.SelectionMode == SelectionMode.BestDeal && bestDeal != program.Id)
+                    reason = PromotionReason.NotBestDeal;
+                else if (!string.IsNullOrWhiteSpace(program.ExclusivityGroupCode) &&
+                    exclusive[program.ExclusivityGroupCode] != program.Id)
+                    reason = PromotionReason.ExclusivityGroup;
+            }
+
+            if (reason is null)
+            {
+                var quote = QuoteSafely(offer, state, order, resources);
+                warnings.AddRange(quote.Warnings);
+                reason = quote.Reason;
+                if (reason is null)
+                {
+                    state = quote.State!;
+                    accepted.Add(offer);
+                    applied.Add(new(program.Id, program.Code, program.Description, quote.Awards));
+                }
+            }
+            if (reason is { } rejection)
+                rejected.Add(new(program.Id, program.Code, program.Description, rejection));
+        }
+        var subtotal = order.Lines.Sum(x => x.Amount);
+        var discount = state.Discounts.Values.Sum();
+        return new(subtotal, discount, subtotal - discount, state.Discounts, applied, rejected, warnings);
+    }
+
+    private static PromotionReason? Gate(PromotionProgram program, EngineOrder order)
+    {
+        if (program.Status != PromotionStatus.Completed && !(order.IncludeOpen && program.Status == PromotionStatus.Open))
+            return PromotionReason.PromotionInactive;
+        if (order.Date < program.FromDate)
+            return PromotionReason.NotYetActive;
+        if (program.PromoEndDate && program.ToDate is null)
+            return PromotionReason.ConfigurationError;
+        if (program.PromoEndDate && order.Date > program.ToDate)
+            return PromotionReason.Expired;
+        if (program.FirstOrderByCustomer && order.HasPriorOrder)
+            return PromotionReason.NotFirstOrder;
+        if (program.FirstOrderByPromoProgram && order.UsedPrograms?.Contains(program.Id) == true)
+            return PromotionReason.AlreadyUsed;
+        return null;
+    }
+
+    private Quote QuoteSafely(EngineOffer offer, PricingState state, EngineOrder order, EngineResources resources)
+    {
+        try
+        {
+            return CalculateQuote(offer, state, order, resources);
+        }
+        catch (Exception exception) when (exception is ArithmeticException or InvalidOperationException or ArgumentException)
+        {
+            return Quote.Reject(PromotionReason.ConfigurationError,
+                [new(PromotionReason.ConfigurationError, offer.Program.Code)]);
+        }
+    }
+
+    private Quote CalculateQuote(EngineOffer offer, PricingState state, EngineOrder order, EngineResources resources)
+    {
+        var program = offer.Program;
+        if (Gate(program, order) is { } gate)
+            return Quote.Reject(gate);
+        var (tree, issues) = validator.Validate(program.PromotionType, program.RuleTreeJson);
+        if (issues.Count > 0 || offer.Breaks.Count == 0 || offer.Breaks.Any(x => x.BreakValue <= 0 || x.MaxCount < 0))
+            return Quote.Reject(PromotionReason.ConfigurationError, [new(PromotionReason.ConfigurationError, program.Code)]);
+
+        var root = tree!.Root!;
+        var lines = new List<EligibleLine>();
+        if (program.PromotionType == PromotionType.D)
+        {
+            var match = evaluator.Evaluate(root, order, null, document: true);
+            if (!match.IsMatch)
+                return Quote.Reject(match.MissingRequired ? PromotionReason.MustHaveMissing : PromotionReason.RuleNotMatched);
+            lines.AddRange(order.Lines.Select(x => new EligibleLine(x, evaluator.QuantityUnit(root, order, x))));
+        }
+        else
+        {
+            var missingRequired = false;
+            foreach (var line in order.Lines)
+            {
+                var match = evaluator.Evaluate(root, order, line);
+                missingRequired |= match.MissingRequired;
+                if (match.IsMatch)
+                    lines.Add(new(line, match.UomCode ?? PromotionRules.BaseUom));
+            }
+            if (lines.Count == 0)
+                return Quote.Reject(missingRequired ? PromotionReason.MustHaveMissing : PromotionReason.RuleNotMatched);
+        }
+
+        var basis = lines.Select(x => new
+        {
+            x.Line.Idx,
+            Value = program.BreakBy == BreakBy.A
+                ? Math.Max(0, x.Line.Amount - state.BasisDeductions[x.Line.Idx])
+                : x.Line.Product.FindUnit(x.UomCode) is { Rate: > 0 } unit
+                    ? x.Line.BaseQuantity / unit.Rate
+                    : (decimal?)null
+        }).Where(x => x.Value.HasValue).ToList();
+        var groups = program.PromotionType == PromotionType.L
+            ? basis.Select(x => new Basis(x.Value.GetValueOrDefault(), [x.Idx], x.Idx)).ToList()
+            : [new Basis(basis.Sum(x => x.Value.GetValueOrDefault()), basis.Select(x => x.Idx).ToList(), null)];
+        var breaks = offer.Breaks.OrderByDescending(x => x.BreakValue).ThenBy(x => x.Idx).ThenBy(x => x.Id).ToList();
+        var drafts = groups.SelectMany(group => BuildAwards(program.PromoBy, group, breaks, offer.FreeItems)).ToList();
+        if (drafts.Count == 0)
+            return Quote.Reject(program.BreakBy == BreakBy.A
+                ? PromotionReason.AmountBelowBreakpoint : PromotionReason.QuantityBelowBreakpoint);
+
+        // Validate the requested charges before reserving stock. A missing gift can reduce the final charge.
+        var trial = state.Copy();
+        foreach (var draft in drafts)
+            if (!TryCharge(draft, draft.Gifts.Sum(x => x.Quantity * draft.GiftTimes), draft.GiftTimes,
+                trial, program, order, resources, out _))
+                return Quote.Reject(PromotionReason.BudgetExhausted);
+
+        var next = state.Copy();
+        foreach (var draft in drafts)
+            if (!next.TryDiscount(draft, program.DeductDiscountedAmountOfQuantity))
+                return Quote.Reject(PromotionReason.DiscountExceedsAmount);
+
+        var warnings = new List<EngineWarning>();
+        var awards = new List<EngineAward>();
+        foreach (var draft in drafts)
+        {
+            var gifts = new List<EngineGift>();
+            foreach (var gift in draft.Gifts)
+            {
+                var quantity = gift.Quantity * draft.GiftTimes;
+                if (resources.Products.TryGetValue(gift.ProductId, out var product) &&
+                    TryReserveGift(gift, product, quantity, order.CompanyId, next, resources.Stock, out var reserved))
+                    gifts.AddRange(reserved);
+                else
+                    warnings.Add(new(PromotionReason.OutOfStock, program.Code, gift.ProductId));
+            }
+
+            if (draft.Discount == 0 && gifts.Count == 0)
+                continue;
+            var giftTimes = gifts.Count == 0 ? 0 : draft.GiftTimes;
+            if (!TryCharge(draft, gifts.Sum(x => x.Quantity), giftTimes, next, program, order, resources, out var charge))
+                return Quote.Reject(PromotionReason.BudgetExhausted, warnings);
+            awards.Add(new(draft.Break.Id, draft.Break.Description, draft.Group.LineIdx,
+                Math.Max(draft.Discount > 0 ? 1 : 0, giftTimes), draft.Discount, gifts, charge));
+        }
+
+        return awards.Count > 0
+            ? new(next, awards, null, warnings)
+            : Quote.Reject(warnings.Count > 0 ? PromotionReason.OutOfStock : PromotionReason.ConfigurationError, warnings);
+    }
+
+    private static IEnumerable<AwardDraft> BuildAwards(PromoBy promoBy, Basis group, IReadOnlyList<PromotionBreak> breaks,
+        IReadOnlyList<PromotionFreeItem> items)
+    {
+        var top = breaks.FirstOrDefault(x => x.BreakValue <= group.Value);
+        if (top is null)
+            yield break;
+        var discount = promoBy switch
+        {
+            PromoBy.P => group.Value * Math.Clamp(top.Discount, 0, 100) / 100,
+            PromoBy.A or PromoBy.AQ => top.Discount,
+            _ => 0
+        };
+        discount = Money(top.UpperLimit > 0 ? Math.Min(discount, top.UpperLimit) : discount);
+
+        var remaining = group.Value;
+        foreach (var tier in breaks)
+        {
+            var money = tier.Id == top.Id ? discount : 0;
+            var times = promoBy is PromoBy.Q or PromoBy.AQ ? decimal.Floor(remaining / tier.BreakValue) : 0;
+            if (tier.MaxCount > 0)
+                times = Math.Min(times, tier.MaxCount);
+            remaining -= times * tier.BreakValue;
+            if (money > 0 || times > 0)
+                yield return new(tier, group, money, times,
+                    times > 0 ? items.Where(x => x.PromotionBreakId == tier.Id).OrderBy(x => x.Idx).ToList() : []);
+        }
+    }
+
+    private static bool TryCharge(AwardDraft draft, decimal giftQuantity, decimal times, PricingState state,
+        PromotionProgram program, EngineOrder order, EngineResources resources, out EngineCharge? charge)
+    {
+        charge = null;
+        if (draft.Break.PromotionBudgetId is not { } id)
+            return true;
+        if (!resources.Budgets.TryGetValue(id, out var source))
+            return false;
+        var budget = source.Budget;
+        if (budget.Status != BudgetStatus.Completed || order.Date < budget.FromDate || order.Date > budget.ToDate ||
+            !PromotionRules.AcceptsBudget(program.PromoBy, budget.ApplyFor))
+            return false;
+
+        var cost = budget.ApplyFor switch
+        {
+            BudgetUnit.Amount => draft.Discount,
+            BudgetUnit.Quantity => giftQuantity,
+            _ => times > 0 ? times : 1
+        };
+        if (cost <= 0)
+            return true;
+
+        var allocation = source.Allocations.FirstOrDefault(x => budget.AllocateTo == BudgetAllocationTarget.Company
+            ? x.CompanyId == order.CompanyId
+            : order.SalesPersonId.HasValue && x.SalesPersonId == order.SalesPersonId);
+        if ((source.Allocations.Count > 0 && allocation is null) ||
+            state.BudgetUsed.GetValueOrDefault(id) + cost > Math.Min(budget.RemainingBudget, budget.TotalBudget - budget.UsedBudget) ||
+            (allocation is not null && state.AllocationUsed.GetValueOrDefault(allocation.Id) + cost >
+                allocation.AllocatedAmount - allocation.UsedAmount))
+            return false;
+
+        state.BudgetUsed[id] = state.BudgetUsed.GetValueOrDefault(id) + cost;
+        if (allocation is not null)
+            state.AllocationUsed[allocation.Id] = state.AllocationUsed.GetValueOrDefault(allocation.Id) + cost;
+        charge = new(id, allocation?.Id, cost);
+        return true;
+    }
+
+    private static bool TryReserveGift(PromotionFreeItem gift, EngineProduct product, decimal quantity, Guid companyId,
+        PricingState state, IReadOnlyList<EngineStock> stock, out List<EngineGift> reservations)
+    {
+        reservations = [];
+        var rate = product.Units.FirstOrDefault(x => x.Id == gift.UomId)?.Rate ?? 0;
+        var requested = quantity;
+        if (requested <= 0 || rate <= 0)
+            return false;
+        var remaining = requested;
+        foreach (var row in stock.Where(x => x.ProductId == gift.ProductId &&
+            (gift.WarehouseId.HasValue ? x.WarehouseId == gift.WarehouseId : x.CompanyId == companyId))
+            .OrderBy(x => x.WarehouseId).ThenBy(x => x.Id))
+        {
+            var available = row.Quantity - state.StockUsed.GetValueOrDefault(row.Id);
+            var units = Math.Min(decimal.Floor(available / rate * 10_000) / 10_000, remaining);
+            if (units <= 0)
+                continue;
+            var take = decimal.Ceiling(units * rate * 10_000) / 10_000;
+            reservations.Add(new(gift.ProductId, gift.UomId, units, row.WarehouseId,
+                gift.WarehouseLocationId, row.Id, take));
+            remaining -= units;
+            if (remaining == 0)
+                break;
+        }
+        if (remaining > 0)
+            return false;
+        foreach (var row in reservations)
+            state.StockUsed[row.StockId] = state.StockUsed.GetValueOrDefault(row.StockId) + row.BaseQuantity;
+        return true;
+    }
+
+    private static decimal Benefit(Quote quote, EngineResources resources) => quote.Awards.Sum(x =>
+        x.Discount + x.Gifts.Sum(g => resources.Products[g.ProductId].SalesPrice * g.BaseQuantity));
+
+    private sealed record EligibleLine(EngineLine Line, string UomCode);
+    private sealed record Basis(decimal Value, IReadOnlyList<int> LineIndices, int? LineIdx);
+    private sealed record AwardDraft(PromotionBreak Break, Basis Group, decimal Discount, decimal GiftTimes,
+        IReadOnlyList<PromotionFreeItem> Gifts);
+    private sealed record Quote(PricingState? State, IReadOnlyList<EngineAward> Awards, PromotionReason? Reason,
+        IReadOnlyList<EngineWarning> Warnings)
+    {
+        public static Quote Reject(PromotionReason reason, IReadOnlyList<EngineWarning>? warnings = null) =>
+            new(null, [], reason, warnings ?? []);
+    }
+
+    private sealed class PricingState
+    {
+        private readonly IReadOnlyDictionary<int, decimal> amounts;
+        public Dictionary<int, decimal> Discounts { get; }
+        public Dictionary<int, decimal> BasisDeductions { get; }
+        public Dictionary<Guid, decimal> BudgetUsed { get; } = new();
+        public Dictionary<Guid, decimal> AllocationUsed { get; } = new();
+        public Dictionary<Guid, decimal> StockUsed { get; } = new();
+
+        public PricingState(EngineOrder order)
+        {
+            amounts = order.Lines.ToDictionary(x => x.Idx, x => x.Amount);
+            Discounts = amounts.Keys.ToDictionary(x => x, _ => 0m);
+            BasisDeductions = new(Discounts);
+        }
+
+        private PricingState(PricingState source)
+        {
+            amounts = source.amounts;
+            Discounts = new(source.Discounts);
+            BasisDeductions = new(source.BasisDeductions);
+            BudgetUsed = new(source.BudgetUsed);
+            AllocationUsed = new(source.AllocationUsed);
+            StockUsed = new(source.StockUsed);
+        }
+
+        public PricingState Copy() => new(this);
+
+        public bool TryDiscount(AwardDraft draft, bool deductFromBasis)
+        {
+            if (draft.Discount == 0)
+                return true;
+            var remaining = draft.Discount;
+            var totalCapacity = draft.Group.LineIndices.Sum(i => amounts[i] - Discounts[i]);
+            if (remaining > totalCapacity)
+                return false;
+
+            foreach (var idx in draft.Group.LineIndices)
+            {
+                var available = amounts[idx] - Discounts[idx];
+                if (available <= 0)
+                    continue;
+                var allocated = Math.Min(available, Money(remaining * available / totalCapacity));
+                Discounts[idx] += allocated;
+                if (deductFromBasis)
+                    BasisDeductions[idx] += allocated;
+                remaining -= allocated;
+                totalCapacity -= available;
+                if (remaining == 0)
+                    break;
+            }
+            return true;
+        }
+    }
+}

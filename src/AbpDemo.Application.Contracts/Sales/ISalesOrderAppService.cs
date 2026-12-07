@@ -82,7 +82,10 @@ public sealed record PromotionRejectedDto(Guid ProgramId, string Code, string De
 {
     public PromotionRejectionTrace? Trace { get; init; }
 }
-public sealed record PromotionWarningDto(PromotionReason Reason, string? ProgramCode, Guid? ProductId, string Message);
+public sealed record PromotionWarningDto(PromotionReason Reason, string? ProgramCode, Guid? ProductId, string Message)
+{
+    public PromotionRejectionTrace? Trace { get; init; }
+}
 public sealed record PromotionSimulationDto(decimal SubTotal, decimal DiscountTotal, decimal NetTotal,
     IReadOnlyList<SalesOrderLineDto> Lines, IReadOnlyList<PromotionAppliedDto> Applied,
     IReadOnlyList<PromotionRejectedDto> Rejected, IReadOnlyList<PromotionWarningDto> Warnings);

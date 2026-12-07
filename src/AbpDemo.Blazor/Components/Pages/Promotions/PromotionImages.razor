@@ -1,0 +1,133 @@
+@using Volo.Abp
+@using Volo.Abp.Content
+@inherits PromotionUiComponent
+@inject IPromotionImageAppService Images
+
+<section class="promo-images">
+    <h3>@L["PromoUI:Images"]</h3>
+    @if (CanEdit || ProgramId == Guid.Empty)
+    {
+        <label class="promo-image-upload">@L["PromoUI:AddImages"]
+            <InputFile @key="InputVersion" class="form-control form-control-sm" data-test-id="image-input"
+                       multiple accept=".jpg,.jpeg,.png,.webp,.gif" disabled="@(!CanEdit || Busy || FormBusy || Items.Count >= ImageLimit)"
+                       OnChange="UploadAsync" />
+        </label>
+        <small class="promo-muted">@(ProgramId == Guid.Empty
+            ? L["PromoUI:SaveBeforeImages"] : L["PromoUI:ImageFormats"])</small>
+    }
+    @if (Error is not null) { <p class="alert alert-danger" role="alert">@Error</p> }
+    @if (UploadErrors.Count > 0)
+    {
+        <ul class="alert alert-danger promo-image-errors" role="alert">
+            @foreach (var error in UploadErrors) { <li>@error</li> }
+        </ul>
+    }
+    @if (Busy) { <p class="promo-muted" role="status">@L["PromoUI:Loading"]</p> }
+    @if (Items.Count == 0 && ProgramId != Guid.Empty && !Busy)
+    {
+        <p class="promo-empty">@L["PromoUI:NoImages"]</p>
+    }
+    @if (Items.Count > 0)
+    {
+        <ul class="promo-image-list">
+            @foreach (var image in Items)
+            {
+                <li class="promo-image-item" @key="image.Id" data-test-id="image-item">
+                    <button type="button" class="promo-image-open" data-test-id="image-open"
+                            title="@image.FileName" aria-label="@L["PromoUI:ViewImage", image.FileName]" @onclick="() => Preview = image">
+                        <img src="@image.Url.TrimStart('/')" alt="" loading="lazy" />
+                    </button>
+                    <span class="promo-image-name" title="@image.FileName">@image.FileName</span>
+                    @if (CanEdit)
+                    {
+                        <button type="button" class="btn btn-outline-danger btn-sm" data-test-id="image-delete"
+                                aria-label="@L["PromoUI:DeleteImage", image.FileName]" disabled="@(Busy || FormBusy)"
+                                @onclick="() => DeleteAsync(image)">@L["PromoUI:Delete"]</button>
+                    }
+                </li>
+            }
+        </ul>
+    }
+</section>
+
+@if (Preview is { } preview)
+{
+    <Modal Visible="true" Closing="ClosePreviewAsync">
+        <ModalContent Centered Size="ModalSize.Large">
+            <ModalHeader><ModalTitle Class="promo-image-title">@preview.FileName</ModalTitle><CloseButton Clicked="ClosePreview" /></ModalHeader>
+            <ModalBody>
+                <img class="promo-image-preview" src="@preview.Url.TrimStart('/')" alt="@preview.FileName" data-test-id="image-preview" />
+            </ModalBody>
+            <ModalFooter><Button Color="Color.Secondary" Clicked="ClosePreview">@L["PromoUI:Close"]</Button></ModalFooter>
+        </ModalContent>
+    </Modal>
+}
+
+@code {
+    private const int ImageLimit = 10;
+    private const long MaxImageBytes = 5 * 1024 * 1024;
+    [Parameter] public Guid ProgramId { get; set; }
+    [Parameter] public bool CanEdit { get; set; }
+    [Parameter] public bool FormBusy { get; set; }
+    private List<PromotionImageDto> Items { get; set; } = [];
+    private readonly List<string> UploadErrors = [];
+    private PromotionImageDto? Preview { get; set; }
+    private int InputVersion { get; set; }
+
+    // The builder keys this component by program ID, independently of its editable DTO.
+    protected override Task OnInitializedAsync() => ProgramId == Guid.Empty
+        ? Task.CompletedTask : RunAsync(async () => Items = (await Images.GetListAsync(ProgramId)).ToList());
+
+    private Task UploadAsync(InputFileChangeEventArgs selection) => RunAsync(async () =>
+    {
+        if (!CanEdit || FormBusy)
+            return;
+        UploadErrors.Clear();
+        try
+        {
+            if (selection.FileCount > ImageLimit - Items.Count)
+            {
+                Error = L[PromotionErrorCodes.ImageLimit];
+                return;
+            }
+            foreach (var file in selection.GetMultipleFiles(ImageLimit))
+            {
+                if (file.Size is <= 0 or > MaxImageBytes)
+                {
+                    UploadErrors.Add(L["PromoUI:ImageUploadError", file.Name, L[PromotionErrorCodes.ImageSize].Value]);
+                    continue;
+                }
+                try
+                {
+                    using var content = new RemoteStreamContent(file.OpenReadStream(MaxImageBytes), file.Name, file.ContentType, file.Size);
+                    var image = await Images.UploadAsync(ProgramId, content);
+                    Items.Add(image);
+                }
+                catch (BusinessException exception)
+                {
+                    var message = ErrorConverter.Convert(exception).Message ?? L["PromoUI:ImageUploadFailed"].Value;
+                    UploadErrors.Add(L["PromoUI:ImageUploadError", file.Name, message]);
+                }
+            }
+        }
+        finally
+        {
+            InputVersion++;
+        }
+    });
+
+    private Task DeleteAsync(PromotionImageDto image) => RunAsync(async () =>
+    {
+        if (!CanEdit || FormBusy || !await ConfirmAsync("PromoUI:ConfirmDeleteImage"))
+            return;
+        await Images.DeleteAsync(ProgramId, image.Id);
+        Items.Remove(image);
+    });
+
+    private void ClosePreview() => Preview = null;
+    private Task ClosePreviewAsync(ModalClosingEventArgs args)
+    {
+        ClosePreview();
+        return Task.CompletedTask;
+    }
+}

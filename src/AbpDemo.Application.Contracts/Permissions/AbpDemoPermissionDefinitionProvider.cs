@@ -14,7 +14,9 @@ public class AbpDemoPermissionDefinitionProvider : PermissionDefinitionProvider
         {
             AbpDemoPermissions.Promotions.Create, AbpDemoPermissions.Promotions.Update, AbpDemoPermissions.Promotions.Delete,
             AbpDemoPermissions.Promotions.Complete, AbpDemoPermissions.Promotions.Cancel, AbpDemoPermissions.Promotions.Duplicate,
-            AbpDemoPermissions.Promotions.Presets, AbpDemoPermissions.Promotions.Comment, AbpDemoPermissions.Promotions.Simulate
+            AbpDemoPermissions.Promotions.Presets, AbpDemoPermissions.Promotions.Comment, AbpDemoPermissions.Promotions.Simulate,
+            AbpDemoPermissions.Promotions.Approve, AbpDemoPermissions.Promotions.ApprovalSetup,
+            AbpDemoPermissions.Promotions.Import, AbpDemoPermissions.Promotions.Export
         })
             promotions.AddChild(action, L("Permission:" + action));
 

@@ -9,6 +9,8 @@ using Volo.Abp.MultiTenancy;
 using Volo.Abp.PermissionManagement.Identity;
 using Volo.Abp.SettingManagement;
 using Volo.Abp.BlobStoring.Database;
+using Volo.Abp.BlobStoring;
+using AbpDemo.Promotions;
 using Volo.Abp.Caching;
 using Volo.Abp.OpenIddict;
 using Volo.Abp.PermissionManagement.OpenIddict;
@@ -39,6 +41,11 @@ public class AbpDemoDomainModule : AbpModule
 {
     public override void ConfigureServices(ServiceConfigurationContext context)
     {
+        Configure<AbpBlobStoringOptions>(options =>
+        {
+            options.Containers.Configure<PromotionImageContainer>(container => container.UseDatabase());
+        });
+
         Configure<AbpMultiTenancyOptions>(options =>
         {
             options.IsEnabled = MultiTenancyConsts.IsEnabled;

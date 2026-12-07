@@ -1,0 +1,120 @@
+@using System.IO
+@using Volo.Abp.Content
+@inherits PromotionUiComponent
+@inject IPromotionExcelAppService Excel
+
+<Modal Visible="true" Closing="OnClosingAsync">
+    <ModalContent Centered Size="ModalSize.Large" Class="promo-import-modal">
+        <ModalHeader>
+            <ModalTitle>@L["PromoUI:ImportExcel"]</ModalTitle>
+            <CloseButton Disabled="Busy" Clicked="CloseAsync" />
+        </ModalHeader>
+        <ModalBody>
+            <div class="promo-import-form">
+                <p class="text-body-secondary">@L["Excel:Instruction:Limits"]</p>
+                <label>@L["PromoUI:ExcelFile"]
+                    <InputFile class="form-control mt-1" accept=".xlsx" data-test-id="import-file" disabled="@Busy" OnChange="SelectFile" />
+                </label>
+                <label class="promo-check">
+                    <input class="form-check-input" type="checkbox" data-test-id="import-overwrite"
+                           disabled="@Busy" @bind="OverwriteOpen" @bind:after="ClearCheck" />
+                    @L["PromoUI:ImportOverwrite"]
+                </label>
+                @if (Busy) { <p class="text-body-secondary" role="status">@L["PromoUI:ImportProcessing"]</p> }
+                @if (Error is not null) { <div class="alert alert-danger" role="alert">@Error</div> }
+                @if (Result is { } result)
+                {
+                    <div class="alert @(result.IsValid ? "alert-success" : "alert-warning")" role="status" data-test-id="import-summary">
+                        @(ImportSucceeded
+                            ? L["PromoUI:ImportFinished", result.ImportedCount]
+                            : L["PromoUI:ImportChecked", result.ProgramCount, result.ErrorCount])
+                    </div>
+                    @if (result.Errors.Count > 0)
+                    {
+                        <div class="promo-table-wrap promo-import-errors" data-test-id="import-errors">
+                            @if (result.ErrorCount > 100) { <p>@L["PromoUI:ImportErrorLimit", result.ErrorCount]</p> }
+                            <table class="table table-sm">
+                                <thead><tr>
+                                    <th scope="col">@L["PromoUI:ExcelSheet"]</th><th scope="col">@L["PromoUI:ExcelRow"]</th>
+                                    <th scope="col">@L["PromoUI:ExcelColumn"]</th><th scope="col">@L["PromoUI:ExcelError"]</th>
+                                </tr></thead>
+                                <tbody>
+                                    @foreach (var issue in result.Errors.Take(100))
+                                    {
+                                        <tr>
+                                            <td>@(string.IsNullOrWhiteSpace(issue.Sheet) ? "—" : issue.Sheet)</td>
+                                            <td>@(issue.Row?.ToString(CultureInfo.CurrentCulture) ?? "—")</td>
+                                            <td>@(issue.Column ?? "—")</td><td>@issue.Message</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                }
+            </div>
+        </ModalBody>
+        <ModalFooter>
+            <button class="btn btn-outline-secondary btn-sm" type="button" disabled="@Busy" @onclick="CloseAsync">@L["PromoUI:Close"]</button>
+            <button class="btn btn-outline-primary btn-sm" type="button" data-test-id="import-check"
+                    disabled="@(Busy || File is null || ImportSucceeded)" @onclick="() => ProcessAsync(false)">@L["PromoUI:ImportCheck"]</button>
+            <button class="btn btn-primary btn-sm" type="button" data-test-id="import-run"
+                    disabled="@(Busy || !Validated)" @onclick="() => ProcessAsync(true)">@L["PromoUI:ImportRun"]</button>
+        </ModalFooter>
+    </ModalContent>
+</Modal>
+
+@code {
+    private const long MaxFileBytes = 5 * 1024 * 1024;
+    [Parameter] public EventCallback Closed { get; set; }
+    [Parameter] public EventCallback Imported { get; set; }
+    private IBrowserFile? File { get; set; }
+    private bool OverwriteOpen { get; set; }
+    private bool Validated { get; set; }
+    private bool ImportSucceeded { get; set; }
+    private PromotionExcelResultDto? Result { get; set; }
+
+    private void SelectFile(InputFileChangeEventArgs selection)
+    {
+        File = selection.FileCount == 1 ? selection.File : null;
+        ClearCheck();
+    }
+
+    private void ClearCheck()
+    {
+        Validated = false;
+        ImportSucceeded = false;
+        Result = null;
+        Error = null;
+    }
+
+    private Task ProcessAsync(bool commit) => RunAsync(async () =>
+    {
+        if (File is not { } file || (commit && !Validated) || ImportSucceeded)
+            return;
+        ClearCheck();
+        var invalid = file.Size is <= 0 or > MaxFileBytes ? "Excel:FileSize"
+            : !string.Equals(Path.GetExtension(file.Name), ".xlsx", StringComparison.OrdinalIgnoreCase) ? "Excel:FileType" : null;
+        if (invalid is not null)
+        {
+            Result = new(0, 0, 1, [new("", null, null, L[invalid])]);
+            return;
+        }
+
+        using var content = new RemoteStreamContent(file.OpenReadStream(MaxFileBytes), file.Name, file.ContentType, file.Size);
+        var input = new PromotionExcelInput(content, OverwriteOpen);
+        Result = commit ? await Excel.ImportAsync(input) : await Excel.CheckImportAsync(input);
+        Validated = !commit && Result.IsValid;
+        ImportSucceeded = commit && Result.IsValid;
+        if (ImportSucceeded)
+            await Imported.InvokeAsync();
+    });
+
+    private Task CloseAsync() => Busy ? Task.CompletedTask : Closed.InvokeAsync();
+
+    private Task OnClosingAsync(ModalClosingEventArgs args)
+    {
+        args.Cancel = Busy;
+        return CloseAsync();
+    }
+}

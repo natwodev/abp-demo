@@ -520,6 +520,99 @@ namespace AbpDemo.Migrations
                     b.ToTable("AppWarehouseLocation", (string)null);
                 });
 
+            modelBuilder.Entity("AbpDemo.Promotions.PromotionApprovalLevel", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("AllowSelfApproval")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<int>("Order")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("RoleName")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Order")
+                        .IsUnique();
+
+                    b.ToTable("AppPromotionApprovalLevel", (string)null);
+                });
+
+            modelBuilder.Entity("AbpDemo.Promotions.PromotionApprovalStep", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("AllowSelfApproval")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Comment")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime?>("DecidedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<Guid?>("DecidedById")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("DecidedByName")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<string>("LevelName")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<int>("Order")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("ProgramId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("RoleName")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)");
+
+                    b.Property<int>("SubmissionNo")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("SubmittedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<Guid?>("SubmittedById")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("SubmittedByName")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProgramId", "SubmissionNo", "Order")
+                        .IsUnique();
+
+                    b.ToTable("AppPromotionApprovalStep", (string)null);
+                });
+
             modelBuilder.Entity("AbpDemo.Promotions.PromotionBreak", b =>
                 {
                     b.Property<Guid>("Id")
@@ -815,6 +908,13 @@ namespace AbpDemo.Migrations
                         .HasMaxLength(24)
                         .HasColumnType("character varying(24)");
 
+                    b.Property<string>("ApprovalLevelName")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<int?>("ApprovalOrder")
+                        .HasColumnType("integer");
+
                     b.Property<DateTime>("CreationTime")
                         .HasColumnType("timestamp without time zone")
                         .HasColumnName("CreationTime");
@@ -830,11 +930,51 @@ namespace AbpDemo.Migrations
                     b.Property<Guid>("PromotionProgramId")
                         .HasColumnType("uuid");
 
+                    b.Property<int?>("SubmissionNo")
+                        .HasColumnType("integer");
+
                     b.HasKey("Id");
 
                     b.HasIndex("PromotionProgramId");
 
                     b.ToTable("AppPromotionHistory", (string)null);
+                });
+
+            modelBuilder.Entity("AbpDemo.Promotions.PromotionImage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("BlobName")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("FileName")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<Guid>("ProgramId")
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("Size")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProgramId", "SortOrder")
+                        .IsUnique();
+
+                    b.ToTable("AppPromotionImage", (string)null);
                 });
 
             modelBuilder.Entity("AbpDemo.Promotions.PromotionPredicatePreset", b =>
@@ -1083,6 +1223,21 @@ namespace AbpDemo.Migrations
                         .IsRequired()
                         .HasMaxLength(24)
                         .HasColumnType("character varying(24)");
+
+                    b.Property<int>("SubmissionNo")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
+                    b.Property<DateTime?>("SubmittedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<Guid?>("SubmittedById")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("SubmittedByName")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
 
                     b.Property<string>("SuggestionThresholdType")
                         .HasMaxLength(24)
@@ -3486,6 +3641,15 @@ namespace AbpDemo.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("AbpDemo.Promotions.PromotionApprovalStep", b =>
+                {
+                    b.HasOne("AbpDemo.Promotions.PromotionProgram", null)
+                        .WithMany()
+                        .HasForeignKey("ProgramId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("AbpDemo.Promotions.PromotionBreak", b =>
                 {
                     b.HasOne("AbpDemo.Promotions.PromotionBudget", null)
@@ -3585,6 +3749,15 @@ namespace AbpDemo.Migrations
                     b.HasOne("AbpDemo.Promotions.PromotionProgram", null)
                         .WithMany()
                         .HasForeignKey("PromotionProgramId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("AbpDemo.Promotions.PromotionImage", b =>
+                {
+                    b.HasOne("AbpDemo.Promotions.PromotionProgram", null)
+                        .WithMany()
+                        .HasForeignKey("ProgramId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

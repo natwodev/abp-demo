@@ -57,6 +57,9 @@ public class AbpDemoDbContext :
     public DbSet<PromotionBudget> PromotionBudgets { get; set; }
     public DbSet<PromotionBudgetAllocation> PromotionBudgetAllocations { get; set; }
     public DbSet<PromotionComment> PromotionComments { get; set; }
+    public DbSet<PromotionApprovalLevel> PromotionApprovalLevels { get; set; }
+    public DbSet<PromotionApprovalStep> PromotionApprovalSteps { get; set; }
+    public DbSet<PromotionImage> PromotionImages { get; set; }
     public DbSet<PromotionHistory> PromotionHistories { get; set; }
     public DbSet<SalesOrder> SalesOrders { get; set; }
     public DbSet<SalesOrderLine> SalesOrderLines { get; set; }

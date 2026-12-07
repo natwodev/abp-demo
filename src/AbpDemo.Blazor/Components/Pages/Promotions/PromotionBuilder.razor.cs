@@ -38,7 +38,7 @@ public partial class PromotionBuilder
     private string? Notice { get; set; }
     private bool SidebarOpen { get; set; } = true;
     private int TypeSelectVersion { get; set; }
-    private bool IsOpen => Model?.Status == PromotionStatus.Open;
+    private bool IsOpen => Model?.Status.IsEditable() == true;
     private bool Saved => Model is { Id: var id } && id != Guid.Empty;
     private bool Editable => IsOpen && (Saved ? CanUpdate : CanCreate);
     private bool Dirty => Model is not null && ((!Saved && Model.DuplicateSourceId.HasValue) ||
@@ -48,6 +48,7 @@ public partial class PromotionBuilder
     private bool CanDuplicate { get; set; }
     private bool CanDelete { get; set; }
     private bool CanComplete { get; set; }
+    private bool CanExport { get; set; }
     private bool CanCancel { get; set; }
     private bool CanSimulate { get; set; }
     private bool CanPresets { get; set; }
@@ -69,6 +70,16 @@ public partial class PromotionBuilder
     private string PresetName { get; set; } = "";
     private string? PresetDescription { get; set; }
     private bool PresetShared { get; set; }
+    private PromotionApprovalStepDto? PendingStep => Model?.Approval is { } approval
+        ? approval.Steps.FirstOrDefault(step => step.SubmissionNo == approval.SubmissionNo && step.Status == PromotionApprovalStatus.Pending)
+        : null;
+    private int PendingStepCount => Model?.Approval is { } approval
+        ? approval.Steps.Count(step => step.SubmissionNo == approval.SubmissionNo) : 0;
+    private PromotionApprovalStepDto? RejectedStep => Model?.Approval is { } approval
+        ? approval.Steps.FirstOrDefault(step => step.SubmissionNo == approval.SubmissionNo && step.Status == PromotionApprovalStatus.Rejected)
+        : null;
+    private PromotionDecisionDto? RejectingStep { get; set; }
+    private string RejectionReason { get; set; } = "";
 
     protected override async Task OnInitializedAsync()
     {
@@ -77,6 +88,7 @@ public partial class PromotionBuilder
         CanDuplicate = await Permissions.IsGrantedAsync(AbpDemoPermissions.Promotions.Duplicate);
         CanDelete = await Permissions.IsGrantedAsync(AbpDemoPermissions.Promotions.Delete);
         CanComplete = await Permissions.IsGrantedAsync(AbpDemoPermissions.Promotions.Complete);
+        CanExport = await Permissions.IsGrantedAsync(AbpDemoPermissions.Promotions.Export);
         CanCancel = await Permissions.IsGrantedAsync(AbpDemoPermissions.Promotions.Cancel);
         CanSimulate = await Permissions.IsGrantedAsync(AbpDemoPermissions.Promotions.Simulate);
         CanPresets = await Permissions.IsGrantedAsync(AbpDemoPermissions.Promotions.Presets);
@@ -120,6 +132,7 @@ public partial class PromotionBuilder
         EnableUsedDimensions();
         Issues = [];
         CommentText = "";
+        ResetRejection();
         Original = Snapshot();
     }
 
@@ -137,6 +150,15 @@ public partial class PromotionBuilder
     }
 
     private string Snapshot() => JsonSerializer.Serialize(Model) + Root.ToJson();
+
+    private string NarrativeDraft()
+    {
+        var draft = JsonSerializer.SerializeToNode<SavePromotionDto>(Model!)!.AsObject();
+        draft[nameof(SavePromotionDto.RuleTreeJson)] = Root.ToJson();
+        if (StartDate is null)
+            draft[nameof(SavePromotionDto.FromDate)] = JsonSerializer.SerializeToNode(default(DateOnly));
+        return draft.ToJsonString();
+    }
 
     private string PreviewJson()
     {
@@ -340,7 +362,62 @@ public partial class PromotionBuilder
         });
     }
 
-    private Task CompleteAsync() => ChangeStatusAsync("PromoUI:ConfirmComplete", Promotions.CompleteAsync);
+    private Task SubmitAsync() => RunAsync(async () =>
+    {
+        if (Model is not { Approval: { } approval } model || !Saved || !IsOpen || !CanComplete || Dirty)
+            return;
+        if (approval.ConfiguredLevelCount == 0 && !await ConfirmAsync("PromoUI:ConfirmComplete"))
+            return;
+        await LoadModelAsync(await Promotions.SubmitAsync(model.Id, new(model.ConcurrencyStamp!)));
+    });
+
+    private Task ApproveAsync(PromotionApprovalStepDto step) => RunAsync(async () =>
+    {
+        if (Model?.Approval?.CanDecide == true && PendingStep?.Id == step.Id)
+            await LoadModelAsync(await Promotions.ApproveAsync(Model.Id,
+                new(Model.ConcurrencyStamp!, step.SubmissionNo, step.Order)));
+    });
+
+    private void OpenRejection(PromotionApprovalStepDto step)
+    {
+        Error = null;
+        RejectionReason = "";
+        RejectingStep = new(Model!.ConcurrencyStamp!, step.SubmissionNo, step.Order);
+    }
+
+    private void ResetRejection()
+    {
+        RejectingStep = null;
+        RejectionReason = "";
+    }
+
+    private void CloseRejection()
+    {
+        if (Busy)
+            return;
+        Error = null;
+        ResetRejection();
+    }
+
+    private Task CloseRejectionAsync(ModalClosingEventArgs args)
+    {
+        args.Cancel = Busy;
+        CloseRejection();
+        return Task.CompletedTask;
+    }
+
+    private Task RejectAsync() => RunAsync(async () =>
+    {
+        if (Model?.Approval?.CanDecide == true && RejectingStep is { } decision && !string.IsNullOrWhiteSpace(RejectionReason))
+            await LoadModelAsync(await Promotions.RejectAsync(Model.Id, decision with { Comment = RejectionReason }));
+    });
+
+    private Task RecallAsync() => RunAsync(async () =>
+    {
+        if (Model?.Approval?.CanRecall == true)
+            await LoadModelAsync(await Promotions.RecallAsync(Model.Id, new(Model.ConcurrencyStamp!)));
+    });
+
     private Task CancelAsync() => ChangeStatusAsync("PromoUI:ConfirmCancelProgram", Promotions.CancelAsync);
     private async Task ChangeStatusAsync(string confirmation, Func<Guid, PromotionVersionDto, Task<PromotionDto>> change)
     {

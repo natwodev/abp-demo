@@ -9,5 +9,6 @@ public class AbpDemoMenus
     public const string PromotionPrograms = Promotions + ".Programs";
     public const string PromotionSimulator = Promotions + ".Simulator";
     public const string SalesOrders = Promotions + ".SalesOrders";
+    public const string PromotionApprovalSetup = Promotions + ".ApprovalSetup";
 
 }

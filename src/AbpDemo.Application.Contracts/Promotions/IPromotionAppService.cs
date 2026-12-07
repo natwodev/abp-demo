@@ -15,6 +15,13 @@ public interface IPromotionAppService : IApplicationService
     Task<PromotionDto> UpdateAsync(Guid id, SavePromotionDto input);
     Task<PromotionDto> GetDuplicateAsync(Guid id);
     Task<PromotionDto> CompleteAsync(Guid id, PromotionVersionDto input);
+    Task<PromotionDto> SubmitAsync(Guid id, PromotionVersionDto input);
+    Task<PromotionDto> ApproveAsync(Guid id, PromotionDecisionDto input);
+    Task<PromotionDto> RejectAsync(Guid id, PromotionDecisionDto input);
+    Task<PromotionDto> RecallAsync(Guid id, PromotionVersionDto input);
+    Task<int> GetAwaitingMyApprovalCountAsync();
+    Task<PromotionApprovalDto> GetApprovalAsync(Guid id);
+    Task<PromotionExplanationDto> ExplainAsync(SavePromotionDto input);
     Task<PromotionDto> CancelAsync(Guid id, PromotionVersionDto input);
     Task DeleteAsync(Guid id, string concurrencyStamp);
     Task<PromotionRuleValidationDto> ValidateRuleAsync(ValidatePromotionRuleDto input);

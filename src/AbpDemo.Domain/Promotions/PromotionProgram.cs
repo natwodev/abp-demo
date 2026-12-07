@@ -33,6 +33,48 @@ public class PromotionProgram(Guid id) : FullAuditedAggregateRoot<Guid>(id)
     public string RuleTreeVersion { get; private set; } = PromotionRules.Version;
     public string RuleHash { get; private set; } = "";
 
+    public int SubmissionNo { get; private set; }
+    public Guid? SubmittedById { get; private set; }
+    public string? SubmittedByName { get; private set; }
+    public DateTime? SubmittedAt { get; private set; }
+
+    public void Submit(Guid? userId, string? name, DateTime now, bool requiresApproval)
+    {
+        EnsureEditable();
+        SubmissionNo++;
+        SubmittedById = userId;
+        SubmittedByName = name;
+        SubmittedAt = now;
+        if (requiresApproval)
+            Status = PromotionStatus.PendingApproval;
+        else
+            Complete();
+    }
+
+    public void EnsurePending()
+    {
+        if (Status != PromotionStatus.PendingApproval)
+            throw new BusinessException(PromotionErrorCodes.ApprovalPendingRequired);
+    }
+
+    public void FinishApproval(bool approved)
+    {
+        EnsurePending();
+        if (approved)
+        {
+            Status = PromotionStatus.Completed;
+            DocStatus = 1;
+        }
+        else
+            Status = PromotionStatus.Rejected;
+    }
+
+    public void Recall()
+    {
+        EnsurePending();
+        Status = PromotionStatus.Open;
+    }
+
     internal void SetRules(string json, string hash)
     {
         RuleTreeJson = json;
@@ -40,15 +82,21 @@ public class PromotionProgram(Guid id) : FullAuditedAggregateRoot<Guid>(id)
         RuleHash = hash;
     }
 
-    public void EnsureOpen()
+    public void EnsureEditable()
     {
-        if (Status != PromotionStatus.Open)
+        if (!Status.IsEditable())
             throw new BusinessException(PromotionErrorCodes.PromotionOpenRequired);
+    }
+
+    public void ReopenImportedDraft()
+    {
+        EnsureEditable();
+        Status = PromotionStatus.Open;
     }
 
     public void Complete()
     {
-        EnsureOpen();
+        EnsureEditable();
         Status = PromotionStatus.Completed;
         DocStatus = 1;
     }

@@ -9,11 +9,12 @@ public class PromotionListInput : PagedResultRequestDto
     public string? Search { get; set; }
     public PromotionType? PromotionType { get; set; }
     public PromotionStatus? Status { get; set; }
+    public bool AwaitingMyApproval { get; set; }
 }
 
 public sealed record PromotionListItemDto(Guid Id, string Code, string Description, PromotionType PromotionType,
     PromoBy PromoBy, BreakBy BreakBy, DateOnly FromDate, DateOnly? ToDate, PromotionStatus Status,
-    int DocStatus, string ConcurrencyStamp);
+    int DocStatus, string ConcurrencyStamp, PromotionPendingStepDto? PendingStep = null);
 
 public class SavePromotionDto
 {
@@ -53,6 +54,7 @@ public class PromotionDto : SavePromotionDto
     public string RuleTreeVersion { get; set; } = PromotionRules.Version;
     public string RuleHash { get; set; } = "";
     public DateTime CreationTime { get; set; }
+    public PromotionApprovalDto? Approval { get; set; }
 }
 
 public class PromotionBreakDto
@@ -92,4 +94,5 @@ public sealed record PromotionPresetDto(Guid Id, string Name, string? Descriptio
 public sealed record AddPromotionCommentDto(string Text);
 public sealed record PromotionCommentDto(Guid Id, string Text, DateTime CreationTime, Guid? CreatorId, string? CreatorName);
 public sealed record PromotionHistoryDto(Guid Id, PromotionAction Action, string? Note, DateTime CreationTime,
-    Guid? CreatorId, string? CreatorName);
+    Guid? CreatorId, string? CreatorName, int? ApprovalOrder = null, string? ApprovalLevelName = null,
+    int? SubmissionNo = null);

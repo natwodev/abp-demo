@@ -1,4 +1,4 @@
-﻿using Volo.Abp.Settings;
+using Volo.Abp.Settings;
 
 namespace AbpDemo.Settings;
 
@@ -6,7 +6,6 @@ public class AbpDemoSettingDefinitionProvider : SettingDefinitionProvider
 {
     public override void Define(ISettingDefinitionContext context)
     {
-        //Define your own settings here. Example:
-        //context.Add(new SettingDefinition(AbpDemoSettings.MySetting1));
+        context.GetOrNull("Abp.Localization.DefaultLanguage")!.DefaultValue = "vi";
     }
 }

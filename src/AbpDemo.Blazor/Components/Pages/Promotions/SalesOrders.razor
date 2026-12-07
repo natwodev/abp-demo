@@ -93,6 +93,30 @@
                 </TableBody>
             </Table>
         </PromoSection>
+        @if (detail.Applied.Count > 0)
+        {
+            <PromoSection Title="@L["PromoUI:Applied", detail.Applied.Count]">
+                @foreach (var item in detail.Applied)
+                {
+                    <article class="promo-result-item" @key="item.ProgramId">
+                        <h3>@item.Code · @item.Description</h3>
+                        <p class="promo-calculation" data-test-id="calc-explain">@item.Explanation</p>
+                    </article>
+                }
+            </PromoSection>
+        }
+        @if (detail.Rejected.Count > 0)
+        {
+            <PromoSection Title="@L["PromoUI:Rejected", detail.Rejected.Count]">
+                @foreach (var item in detail.Rejected)
+                {
+                    <article class="promo-result-item" @key="item.ProgramId">
+                        <h3>@item.Code · @item.Description</h3>
+                        <p class="promo-calculation" data-test-id="reject-reason-text">@item.Explanation</p>
+                    </article>
+                }
+            </PromoSection>
+        }
         <PromoSection Title="@L["PromoUI:Logs"]">
             @foreach (var entry in detail.Logs)
             {

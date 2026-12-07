@@ -1,0 +1,152 @@
+@page "/promotion-approval-setup"
+@attribute [Authorize(AbpDemoPermissions.Promotions.Default)]
+@attribute [Authorize(AbpDemoPermissions.Promotions.ApprovalSetup)]
+@inherits PromotionUiComponent
+@inject IPromotionApprovalSetupAppService ApprovalSetup
+
+<PageTitle>@L["Menu:PromotionApprovalSetup"]</PageTitle>
+<div class="promo-page">
+    <header class="promo-header">
+        <h1>@L["Menu:PromotionApprovalSetup"]</h1>
+        <div class="promo-actions">
+            <a href="promotions" class="btn btn-outline-secondary btn-sm">@L["PromoUI:Back"]</a>
+            <button class="btn btn-primary btn-sm" type="button" data-test-id="level-save"
+                    disabled="@(Busy || !Valid)" @onclick="SaveAsync">@L["PromoUI:Save"]</button>
+        </div>
+    </header>
+    @if (Error is not null) { <div class="alert alert-danger" role="alert">@Error</div> }
+    @if (Saved) { <div class="alert alert-success" role="status">@L["PromoUI:ApprovalSetupSaved"]</div> }
+    <section class="promo-card promo-content">
+        <div class="promo-toolbar">
+            <p class="promo-muted">@L["PromoUI:NoApprovalLevels"]</p>
+            <button class="btn btn-outline-primary btn-sm" type="button" data-test-id="level-add"
+                    disabled="@(Busy || Roles.Count == 0)" @onclick="AddLevel">@L["PromoUI:AddApprovalLevel"]</button>
+        </div>
+        @if (Loaded)
+        {
+            <div class="promo-table-wrap">
+                <table class="table promo-approval-levels">
+                    <thead><tr>
+                        <th scope="col">@L["PromoUI:ApprovalOrder"]</th><th scope="col">@L["PromoUI:ApprovalLevelName"]</th>
+                        <th scope="col">@L["PromoUI:ApprovalRole"]</th><th scope="col">@L["PromoUI:AllowSelfApproval"]</th>
+                        <th scope="col">@L["PromoUI:Actions"]</th>
+                    </tr></thead>
+                    <tbody>
+                        @for (var i = 0; i < Levels.Count; i++)
+                        {
+                            var index = i;
+                            var number = i + 1;
+                            var row = Levels[i];
+                            var missingRole = row.RoleName.Length > 0 && !Roles.Contains(row.RoleName);
+                            <tr @key="row" data-test-id="level-row">
+                                <th scope="row">@number</th>
+                                <td><input class="form-control form-control-sm" maxlength="128" required disabled="@Busy"
+                                           aria-label="@L["PromoUI:ApprovalLevelName"]" data-test-id="level-name"
+                                           @bind="row.Name" @bind:event="oninput" @bind:after="Edited" /></td>
+                                <td>
+                                    <select class="form-select form-select-sm" required disabled="@Busy" @key="missingRole"
+                                            aria-label="@L["PromoUI:ApprovalRole"]" data-test-id="level-role"
+                                            @bind="row.RoleName" @bind:after="Edited">
+                                        <option value="">@L["PromoUI:ChooseValue"]</option>
+                                        @if (missingRole)
+                                        {
+                                            <option value="@row.RoleName" disabled>@row.RoleName · @L["PromoUI:Unavailable"]</option>
+                                        }
+                                        @foreach (var role in Roles) { <option value="@role">@role</option> }
+                                    </select>
+                                </td>
+                                <td><input class="form-check-input" type="checkbox" disabled="@Busy" data-test-id="level-self"
+                                           aria-label="@L["PromoUI:AllowSelfApproval"]" @bind="row.AllowSelfApproval" @bind:after="Edited" /></td>
+                                <td><div class="promo-actions">
+                                    <button type="button" class="btn btn-outline-secondary btn-sm" data-test-id="level-up"
+                                            disabled="@(Busy || index == 0)" @onclick="() => MoveLevel(index, -1)">@L["PromoUI:MoveApprovalUp"]</button>
+                                    <button type="button" class="btn btn-outline-secondary btn-sm" data-test-id="level-down"
+                                            disabled="@(Busy || index == Levels.Count - 1)" @onclick="() => MoveLevel(index, 1)">@L["PromoUI:MoveApprovalDown"]</button>
+                                    <button type="button" class="btn btn-outline-danger btn-sm" data-test-id="level-delete"
+                                            disabled="@Busy" @onclick="() => RemoveLevel(row)">@L["PromoUI:Delete"]</button>
+                                </div></td>
+                            </tr>
+                        }
+                        @if (Levels.Count == 0)
+                        {
+                            <tr><td colspan="5" class="promo-muted">@L["PromoUI:ApprovalSetupEmpty"]</td></tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+        else if (Busy)
+        {
+            <p role="status">@L["PromoUI:Loading"]</p>
+        }
+    </section>
+</div>
+
+@code {
+    private readonly List<LevelRow> Levels = [];
+    private IReadOnlyList<string> Roles { get; set; } = [];
+    private bool Loaded { get; set; }
+    private bool Saved { get; set; }
+    private bool Valid => Loaded && Levels.All(row => !string.IsNullOrWhiteSpace(row.Name) && Roles.Contains(row.RoleName));
+
+    protected override Task OnInitializedAsync() => RunAsync(async () =>
+    {
+        var roles = await ApprovalSetup.GetRolesAsync();
+        var levels = await ApprovalSetup.GetLevelsAsync();
+        Roles = roles;
+        SetLevels(levels);
+        Loaded = true;
+    });
+
+    private void AddLevel()
+    {
+        Levels.Add(new("", "", false));
+        Edited();
+    }
+
+    private void RemoveLevel(LevelRow row)
+    {
+        Levels.Remove(row);
+        Edited();
+    }
+
+    private void MoveLevel(int index, int direction)
+    {
+        var destination = index + direction;
+        if (destination < 0 || destination >= Levels.Count)
+            return;
+        (Levels[index], Levels[destination]) = (Levels[destination], Levels[index]);
+        Edited();
+    }
+
+    private void Edited()
+    {
+        Saved = false;
+        Error = null;
+    }
+
+    private Task SaveAsync() => RunAsync(async () =>
+    {
+        if (!Valid)
+            return;
+        Saved = false;
+        var levels = Levels.Select((row, index) => new PromotionApprovalLevelDto(index + 1, row.Name,
+            row.RoleName, row.AllowSelfApproval)).ToList();
+        SetLevels(await ApprovalSetup.UpdateLevelsAsync(new(levels)));
+        Saved = true;
+    });
+
+    private void SetLevels(IEnumerable<PromotionApprovalLevelDto> levels)
+    {
+        Levels.Clear();
+        Levels.AddRange(levels.OrderBy(level => level.Order)
+            .Select(level => new LevelRow(level.Name, level.RoleName, level.AllowSelfApproval)));
+    }
+
+    private sealed class LevelRow(string name, string roleName, bool allowSelfApproval)
+    {
+        public string Name { get; set; } = name;
+        public string RoleName { get; set; } = roleName;
+        public bool AllowSelfApproval { get; set; } = allowSelfApproval;
+    }
+}

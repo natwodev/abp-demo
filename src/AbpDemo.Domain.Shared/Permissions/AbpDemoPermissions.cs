@@ -16,6 +16,10 @@ public static class AbpDemoPermissions
         public const string Presets = Default + ".Presets";
         public const string Comment = Default + ".Comment";
         public const string Simulate = Default + ".Simulate";
+        public const string Approve = Default + ".Approve";
+        public const string ApprovalSetup = Default + ".ApprovalSetup";
+        public const string Import = Default + ".Import";
+        public const string Export = Default + ".Export";
     }
 
     public static class SalesOrders

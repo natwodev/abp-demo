@@ -1,6 +1,7 @@
 using System;
 using System.Globalization;
 using System.Threading.Tasks;
+using AbpDemo.Promotions;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.Logging;
 using Microsoft.JSInterop;
@@ -47,6 +48,9 @@ public abstract class PromotionUiComponent : AbpDemoComponentBase
         await Browser.InvokeAsync<bool>("confirm", L[key].Value);
 
     protected string Label<T>(T value) where T : struct, Enum => L[$"Enum:{typeof(T).Name}.{value}"];
+    protected string StatusText(PromotionStatus status, int? order, int total) =>
+        status == PromotionStatus.PendingApproval && order.HasValue
+            ? L["PromoUI:PendingStep", Label(status), order.Value, total] : Label(status);
     protected static string Date(DateOnly? value) => value?.ToString("d", CultureInfo.CurrentCulture) ?? "—";
     protected static string Number(decimal value) => value.ToString("#,0.####", CultureInfo.CurrentCulture);
     protected static string Money(decimal value) => value.ToString("N2", CultureInfo.CurrentCulture);

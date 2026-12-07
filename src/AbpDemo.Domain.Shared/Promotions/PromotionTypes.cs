@@ -9,7 +9,14 @@ namespace AbpDemo.Promotions;
 public enum PromotionType { D, G, L }
 public enum PromoBy { A, Q, AQ, P }
 public enum BreakBy { A, Q }
-public enum PromotionStatus { Open, Completed, Cancelled }
+public enum PromotionStatus { Open, Completed, Cancelled, PendingApproval, Rejected }
+public enum PromotionApprovalStatus { Waiting, Pending, Approved, Rejected, Recalled, Skipped }
+
+public static class PromotionStatusExtensions
+{
+    public static bool IsEditable(this PromotionStatus status) => status is PromotionStatus.Open or PromotionStatus.Rejected;
+    public static bool IsUnapproved(this PromotionStatus status) => status.IsEditable() || status == PromotionStatus.PendingApproval;
+}
 public enum SelectionMode { Stack, BestDeal }
 public enum ThresholdType { Percent, Quantity, Amount, Never }
 public enum DimensionType { Flat, Hierarchy, Computed, ManyToMany }
@@ -17,7 +24,7 @@ public enum ProductBasedType { None, Product, ProductGroup }
 public enum BudgetAllocationTarget { Company, Salesperson }
 public enum BudgetUnit { Amount, Quantity, Portion }
 public enum BudgetStatus { Open, Completed }
-public enum PromotionAction { Created, Updated, Completed, Cancelled, Duplicated }
+public enum PromotionAction { Created, Updated, Completed, Cancelled, Duplicated, Submitted, Approved, Rejected, Recalled }
 public enum SalesOrderStatus { Confirmed, Cancelled }
 public enum PromotionChangeType { Apply, NoOp }
 public enum PromotionReason

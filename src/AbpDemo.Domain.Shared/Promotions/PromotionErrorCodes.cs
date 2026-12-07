@@ -19,6 +19,13 @@ public static class PromotionErrorCodes
     public const string PromotionPresetInvalid = Prefix + "PromotionPresetInvalid";
     public const string PromotionCommentInvalid = Prefix + "PromotionCommentInvalid";
     public const string PromotionLookupDimension = Prefix + "PromotionLookupDimension";
+    public const string ApprovalPendingRequired = Prefix + "ApprovalPendingRequired";
+    public const string ApprovalStepChanged = Prefix + "ApprovalStepChanged";
+    public const string ApprovalComment = Prefix + "ApprovalComment";
+    public const string ApprovalSetup = Prefix + "ApprovalSetup";
+    public const string ImageType = Prefix + "ImageType";
+    public const string ImageSize = Prefix + "ImageSize";
+    public const string ImageLimit = Prefix + "ImageLimit";
     public const string OrderFields = Prefix + "OrderFields";
     public const string OrderChannel = Prefix + "OrderChannel";
     public const string OrderLocation = Prefix + "OrderLocation";

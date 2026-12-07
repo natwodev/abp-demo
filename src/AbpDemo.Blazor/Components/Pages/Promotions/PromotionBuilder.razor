@@ -22,13 +22,37 @@
                     disabled="@(!Saved || !CanDuplicate || !CanCreate || Busy)" @onclick="Duplicate">@L["PromoUI:Duplicate"]</button>
             <button type="button" class="btn btn-outline-danger btn-sm" data-test-id="btn-delete"
                     disabled="@(!Saved || !IsOpen || !CanDelete || Busy)" @onclick="DeleteAsync">@L["PromoUI:Delete"]</button>
-            <button type="button" class="btn btn-outline-success btn-sm" data-test-id="btn-complete"
-                    title="@(Dirty ? L["PromoUI:SaveBeforeCompleting"].Value : null)"
-                    disabled="@(!Saved || !IsOpen || !CanComplete || Busy || Dirty)" @onclick="CompleteAsync">@L["PromoUI:Complete"]</button>
+            @if (Saved && IsOpen && CanComplete && Model?.Approval is { } approval)
+            {
+                var needsApproval = approval.ConfiguredLevelCount > 0;
+                <button type="button" class="btn btn-outline-success btn-sm" data-test-id="@(needsApproval ? "btn-submit" : "btn-complete")"
+                        title="@(Dirty ? L["PromoUI:SaveBeforeCompleting"].Value : null)"
+                        disabled="@(Busy || Dirty)" @onclick="SubmitAsync">@L[needsApproval ? "PromoUI:SubmitApproval" : "PromoUI:Complete"]</button>
+            }
+            @if (Model?.Status == PromotionStatus.PendingApproval && Model.Approval is { } pendingApproval)
+            {
+                @if (pendingApproval.CanDecide && PendingStep is { } step)
+                {
+                    <button type="button" class="btn btn-success btn-sm" data-test-id="btn-approve"
+                            disabled="@Busy" @onclick="() => ApproveAsync(step)">@L["PromoUI:Approve"]</button>
+                    <button type="button" class="btn btn-outline-danger btn-sm" data-test-id="btn-reject"
+                            disabled="@Busy" @onclick="() => OpenRejection(step)">@L["PromoUI:Reject"]</button>
+                }
+                @if (pendingApproval.CanRecall)
+                {
+                    <button type="button" class="btn btn-outline-warning btn-sm" data-test-id="btn-recall"
+                            disabled="@Busy" @onclick="RecallAsync">@L["PromoUI:Recall"]</button>
+                }
+            }
             <button type="button" class="btn btn-outline-danger btn-sm" data-test-id="btn-cancel-program"
                     disabled="@(Model?.Status != PromotionStatus.Completed || !CanCancel || Busy)" @onclick="CancelAsync">@L["PromoUI:CancelProgram"]</button>
             <button type="button" class="btn btn-outline-primary btn-sm" data-test-id="btn-simulate"
                     disabled="@(!CanSimulate || Busy)" @onclick="Simulate">@L["Menu:PromotionSimulator"]</button>
+            @if (Saved && CanExport)
+            {
+                <a class="btn btn-outline-secondary btn-sm" href="@($"api/promotions/excel/{Model!.Id}/export")"
+                   download data-enhance-nav="false" data-test-id="builder-export">@L["PromoUI:ExportExcel"]</a>
+            }
             <a class="btn btn-outline-secondary btn-sm" href="promotions" data-test-id="btn-back">@L["PromoUI:Back"]</a>
         </div>
     </header>
@@ -37,6 +61,12 @@
     @if (Notice is not null) { <Alert Color="Color.Info" Visible>@Notice</Alert> }
     @if (Model is { } model)
     {
+        @if (model.Status == PromotionStatus.Rejected && RejectedStep is { } rejection)
+        {
+            <div class="alert alert-danger promo-reject-banner" role="alert" data-test-id="reject-banner">
+                @L["PromoUI:RejectionBanner", rejection.Order, rejection.LevelName, Actor(rejection.DecidedByName, rejection.DecidedById), rejection.Comment ?? ""]
+            </div>
+        }
         @if (!Editable)
         {
             <Alert Color="Color.Warning" Visible>@(IsOpen ? L["PromoUI:LockedPermission"] : L["PromoUI:LockedStatus", Label(model.Status)])</Alert>
@@ -57,7 +87,7 @@
                         </label>
                         <div class="promo-status-field">
                             <span>@L["PromoUI:Status"]</span>
-                            <span class="promo-status promo-status-@model.Status" data-test-id="status-badge">@Label(model.Status)</span>
+                            <span class="promo-status promo-status-@model.Status" data-test-id="status-badge">@StatusText(model.Status, PendingStep?.Order, PendingStepCount)</span>
                         </div>
                         <label>@L["PromoUI:ProgramName"] *
                             <textarea class="form-control form-control-sm" rows="3" required maxlength="255" data-test-id="field-description"
@@ -109,10 +139,19 @@
                                               disabled="@(model.SuggestionThresholdType is null or ThresholdType.Never)" />
                         </label>
                     </fieldset>
+                    <PromotionImages @key="model.Id" ProgramId="model.Id" CanEdit="@(Editable && Saved)" FormBusy="Busy" />
                 }
             </aside>
 
             <main class="promo-builder-main">
+                @if (!SidebarOpen)
+                {
+                    <div><span class="promo-status promo-status-@model.Status" data-test-id="status-badge">@StatusText(model.Status, PendingStep?.Order, PendingStepCount)</span></div>
+                }
+                @if (Saved && model.Approval is { } workflow)
+                {
+                    <PromotionApprovalPanel Approval="workflow" />
+                }
                 <div class="promo-builder-top">
                     <section class="promo-card promo-content" data-test-id="panel-dimensions">
                         <h2>@L["PromoUI:Dimensions"]</h2>
@@ -179,6 +218,7 @@
                     <PromotionBreaks @key="model" Breaks="model.Breaks" Products="Products" Budgets="Budgets" PromoBy="model.PromoBy"
                                      ReadOnly="@(!Editable || Busy)" Changed="Refresh" />
                 </PromoSection>
+                <PromotionNarrative @key="(model.Id, model.DuplicateSourceId)" DraftJson="@NarrativeDraft()" />
                 <PromoSection TestId="section-json-preview" Title="@L["PromoUI:JsonPreview"]" InitiallyCollapsed="true">
                     <pre class="promo-json" data-test-id="json-preview">@PreviewJson()</pre>
                 </PromoSection>
@@ -213,7 +253,12 @@
                     @foreach (var entry in History)
                     {
                         <article class="promo-history-row">
-                            <strong>@Label(entry.Action)</strong>
+                            <strong>@Label(entry.Action)
+                                @if (entry.ApprovalOrder is { } order)
+                                {
+                                    <small>@L["PromoUI:ApprovalLevelNumber", order, entry.ApprovalLevelName ?? ""]</small>
+                                }
+                            </strong>
                             <span>@Actor(entry.CreatorName, entry.CreatorId)</span><time class="promo-muted">@Stamp(entry.CreationTime)</time>
                             @if (!string.IsNullOrEmpty(entry.Note)) { <small>@entry.Note</small> }
                         </article>
@@ -222,6 +267,29 @@
             </div>
         }
 
+        @if (RejectingStep is not null)
+        {
+            <Modal Visible="true" Closing="CloseRejectionAsync">
+                <ModalContent Centered>
+                    <ModalHeader>
+                        <ModalTitle>@L["PromoUI:Reject"]</ModalTitle>
+                        <CloseButton Disabled="Busy" Clicked="CloseRejection" />
+                    </ModalHeader>
+                    <ModalBody>
+                        @if (Error is not null) { <div class="alert alert-danger" role="alert">@Error</div> }
+                        <label class="w-100">@L["PromoUI:RejectReason"]
+                            <textarea class="form-control mt-1" rows="4" maxlength="500" required disabled="@Busy"
+                                      data-test-id="reject-reason" @bind="RejectionReason" @bind:event="oninput"></textarea>
+                        </label>
+                    </ModalBody>
+                    <ModalFooter>
+                        <button class="btn btn-secondary btn-sm" type="button" disabled="@Busy" @onclick="CloseRejection">@L["PromoUI:Close"]</button>
+                        <button class="btn btn-danger btn-sm" type="button" data-test-id="reject-confirm"
+                                disabled="@(Busy || string.IsNullOrWhiteSpace(RejectionReason))" @onclick="RejectAsync">@L["PromoUI:Reject"]</button>
+                    </ModalFooter>
+                </ModalContent>
+            </Modal>
+        }
         @if (ShowExclusions)
         {
             <PromoPicker Title="@L["PromoUI:Exclusions"]" Rows="Exclusions"

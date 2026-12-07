@@ -1,0 +1,11 @@
+using System;
+using System.Collections.Generic;
+
+namespace AbpDemo.Promotions;
+
+public sealed record PromotionLineTrace(int LineIdx, Guid ProductId, Guid FromUomId, decimal Quantity,
+    Guid? CountingUomId, decimal? CountingQuantity, decimal EligibleAmount, decimal OriginalAmount);
+public sealed record PromotionAwardTrace(decimal BasisValue, decimal BasisAmount, decimal BreakValue,
+    decimal RemainingBeforeTier, int MaxCount, decimal GiftTimes, decimal? Percent, decimal? UncappedDiscount, decimal UpperLimit,
+    BreakBy BreakBy, IReadOnlyList<PromotionLineTrace> Lines);
+public sealed record PromotionRejectionTrace(DateOnly? EffectiveDate = null, decimal? Actual = null, decimal? Required = null);

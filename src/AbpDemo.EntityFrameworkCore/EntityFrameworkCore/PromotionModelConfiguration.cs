@@ -159,6 +159,8 @@ internal static class PromotionModelConfiguration
 
         Table<PromotionProgram>(builder, "PromotionProgram", b =>
         {
+            b.Property(x => x.SubmissionNo).HasDefaultValue(0);
+            b.Property(x => x.SubmittedByName).HasMaxLength(256);
             b.Property(x => x.Code).HasMaxLength(32);
             b.HasIndex(x => x.Code).IsUnique();
             b.Property(x => x.Description).HasMaxLength(255);
@@ -277,11 +279,40 @@ internal static class PromotionModelConfiguration
             b.Property(x => x.Text).HasMaxLength(2000);
         });
 
+        Table<PromotionApprovalLevel>(builder, "PromotionApprovalLevel", b =>
+        {
+            b.HasIndex(x => x.Order).IsUnique();
+            b.Property(x => x.Name).HasMaxLength(128);
+            b.Property(x => x.RoleName).HasMaxLength(256);
+        });
+
+        Table<PromotionApprovalStep>(builder, "PromotionApprovalStep", b =>
+        {
+            b.HasOne<PromotionProgram>().WithMany().HasForeignKey(x => x.ProgramId).OnDelete(DeleteBehavior.Cascade);
+            b.HasIndex(x => new { x.ProgramId, x.SubmissionNo, x.Order }).IsUnique();
+            b.Property(x => x.LevelName).HasMaxLength(128);
+            b.Property(x => x.RoleName).HasMaxLength(256);
+            b.Property(x => x.Status).HasConversion<string>().HasMaxLength(24);
+            b.Property(x => x.SubmittedByName).HasMaxLength(256);
+            b.Property(x => x.DecidedByName).HasMaxLength(256);
+            b.Property(x => x.Comment).HasMaxLength(500);
+        });
+
+        Table<PromotionImage>(builder, "PromotionImage", b =>
+        {
+            b.HasOne<PromotionProgram>().WithMany().HasForeignKey(x => x.ProgramId).OnDelete(DeleteBehavior.Cascade);
+            b.HasIndex(x => new { x.ProgramId, x.SortOrder }).IsUnique();
+            b.Property(x => x.FileName).HasMaxLength(255);
+            b.Property(x => x.ContentType).HasMaxLength(32);
+            b.Property(x => x.BlobName).HasMaxLength(64);
+        });
+
         Table<PromotionHistory>(builder, "PromotionHistory", b =>
         {
             b.HasOne<PromotionProgram>().WithMany().HasForeignKey(x => x.PromotionProgramId).OnDelete(DeleteBehavior.Cascade);
             b.Property(x => x.Action).HasConversion<string>().HasMaxLength(24);
             b.Property(x => x.Note).HasMaxLength(500);
+            b.Property(x => x.ApprovalLevelName).HasMaxLength(128);
         });
 
         Table<SalesOrder>(builder, "SalesOrder", b =>

@@ -1,0 +1,45 @@
+@inherits PromotionUiComponent
+
+<PromoSection TestId="approval-panel" Title="@L["Menu:PromotionApprovalSetup"]">
+    @if (Approval.Steps.Count == 0)
+    {
+        <p class="promo-empty">@(Approval.ConfiguredLevelCount == 0
+            ? L["PromoUI:NoApprovalLevels"]
+            : L["PromoUI:ApprovalNotSubmitted"])</p>
+    }
+    @foreach (var submission in Approval.Steps.GroupBy(step => step.SubmissionNo).OrderByDescending(group => group.Key))
+    {
+        var first = submission.First();
+        <details class="promo-approval-submission" @key="submission.Key" open="@(submission.Key == Approval.SubmissionNo)">
+            <summary>
+                <strong>@L["PromoUI:ApprovalSubmission", submission.Key]</strong>
+                <span class="promo-muted">@L["PromoUI:ApprovalSubmittedBy", DisplayActor(first.SubmittedByName), Stamp(first.SubmittedAt)]</span>
+            </summary>
+            <ol class="promo-approval-steps">
+                @foreach (var step in submission.OrderBy(step => step.Order))
+                {
+                    <li class="promo-approval-step" @key="step.Id" data-test-id="approval-step">
+                        <div class="promo-actions">
+                            <strong>@L["PromoUI:ApprovalLevelNumber", step.Order, step.LevelName]</strong>
+                            <span class="promo-step-state promo-step-state-@step.Status">@Label(step.Status)</span>
+                        </div>
+                        <div class="promo-muted">@L["PromoUI:ApprovalStepRole", step.RoleName]</div>
+                        @if (step.DecidedAt is { } decided)
+                        {
+                            <div class="promo-muted">@DisplayActor(step.DecidedByName) · <time>@Stamp(decided)</time></div>
+                        }
+                        @if (!string.IsNullOrWhiteSpace(step.Comment))
+                        {
+                            <p class="promo-step-comment">@step.Comment</p>
+                        }
+                    </li>
+                }
+            </ol>
+        </details>
+    }
+</PromoSection>
+
+@code {
+    [Parameter, EditorRequired] public PromotionApprovalDto Approval { get; set; } = default!;
+    private string DisplayActor(string? name) => name ?? L["PromoUI:System"].Value;
+}

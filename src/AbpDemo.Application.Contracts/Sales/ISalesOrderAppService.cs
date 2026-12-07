@@ -55,15 +55,22 @@ public sealed record SalesOrderLogDto(Guid Id, DateTime CreationTime, PromotionC
     decimal DiscountDelta, decimal FreeItemDelta, string RawJson);
 public sealed record SalesOrderDetailDto(SalesOrderListItemDto Header, TimeOnly? OrderTime, Guid CompanyId,
     Guid? SalesPersonId, Guid? PromotionChannelId, Guid? WarehouseLocationId, string? Note,
-    IReadOnlyList<SalesOrderLineDto> Lines, IReadOnlyList<SalesOrderDiscountDto> Discounts, IReadOnlyList<SalesOrderLogDto> Logs);
+    IReadOnlyList<SalesOrderLineDto> Lines, IReadOnlyList<SalesOrderDiscountDto> Discounts, IReadOnlyList<SalesOrderLogDto> Logs)
+{
+    public IReadOnlyList<PromotionAppliedDto> Applied { get; init; } = [];
+    public IReadOnlyList<PromotionRejectedDto> Rejected { get; init; } = [];
+}
 
 public sealed record PromotionGiftResultDto(Guid ProductId, Guid UomId, decimal Quantity, Guid WarehouseId,
     Guid? WarehouseLocationId);
 public sealed record PromotionAwardDto(Guid BreakId, string BreakDescription, int? LineIdx, decimal Times, decimal Discount,
-    IReadOnlyList<PromotionGiftResultDto> Gifts);
+    IReadOnlyList<PromotionGiftResultDto> Gifts, PromotionAwardTrace? Trace = null);
 public sealed record PromotionAppliedDto(Guid ProgramId, string Code, string Description, string Explanation,
     IReadOnlyList<PromotionAwardDto> Awards);
-public sealed record PromotionRejectedDto(Guid ProgramId, string Code, string Description, PromotionReason Reason, string Explanation);
+public sealed record PromotionRejectedDto(Guid ProgramId, string Code, string Description, PromotionReason Reason, string Explanation)
+{
+    public PromotionRejectionTrace? Trace { get; init; }
+}
 public sealed record PromotionWarningDto(PromotionReason Reason, string? ProgramCode, Guid? ProductId, string Message);
 public sealed record PromotionSimulationDto(decimal SubTotal, decimal DiscountTotal, decimal NetTotal,
     IReadOnlyList<SalesOrderLineDto> Lines, IReadOnlyList<PromotionAppliedDto> Applied,

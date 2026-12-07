@@ -105,5 +105,8 @@ public class PromotionHistory(Guid id) : CreationAuditedEntity<Guid>(id)
 {
     public Guid PromotionProgramId { get; set; }
     public PromotionAction Action { get; set; }
+    public int? ApprovalOrder { get; set; }
+    public string? ApprovalLevelName { get; set; }
+    public int? SubmissionNo { get; set; }
     public string? Note { get; set; }
 }

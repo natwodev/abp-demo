@@ -15,6 +15,9 @@ using Volo.Abp.Uow;
 
 namespace AbpDemo.Promotions;
 
+public sealed record ValidatedPromotionDraft(string RuleTreeJson, string RuleHash,
+    IReadOnlyList<(Guid ProductId, Guid? UomId, decimal? Quantity)> ProductLinks);
+
 public class PromotionManager(PromotionRuleValidator validator, PromotionCatalog catalog) : DomainService
 {
     private IRepository<T, Guid> Repository<T>() where T : class, IEntity<Guid> =>
@@ -23,7 +26,17 @@ public class PromotionManager(PromotionRuleValidator validator, PromotionCatalog
     public async Task SaveAsync(PromotionProgram program, string rules, IReadOnlyList<PromotionBreak> breaks,
         IReadOnlyList<PromotionFreeItem> gifts, IReadOnlySet<Guid> exclusions, bool isNew)
     {
-        program.EnsureOpen();
+        var validation = await ValidateDraftAsync(program, rules, breaks, gifts, exclusions);
+        if (isNew)
+            await Repository<PromotionProgram>().InsertAsync(program);
+        await SaveDetailsAsync(program, breaks, gifts, exclusions, validation, replace: !isNew);
+    }
+
+    public async Task<ValidatedPromotionDraft> ValidateDraftAsync(PromotionProgram program, string rules,
+        IReadOnlyList<PromotionBreak> breaks, IReadOnlyList<PromotionFreeItem> gifts,
+        IReadOnlySet<Guid> exclusions, IReadOnlySet<Guid>? newProgramIds = null)
+    {
+        program.EnsureEditable();
         program.Code = program.Code.Trim().ToUpperInvariant();
         program.Description = program.Description.Trim();
         program.ExclusivityGroupCode = program.ExclusivityGroupCode?.Trim().ToUpperInvariant();
@@ -83,16 +96,24 @@ public class PromotionManager(PromotionRuleValidator validator, PromotionCatalog
                 (gift.WarehouseId is { } warehouse && !warehouses.Contains((gift.ProductId, warehouse))) ||
                 (gift.WarehouseLocationId is { } location &&
                     (!locations.TryGetValue(location, out var item) || item.WarehouseId != gift.WarehouseId)))
-                throw new BusinessException(PromotionErrorCodes.PromotionGiftInvalid).WithData("Idx", gift.Idx);
+                throw new BusinessException(PromotionErrorCodes.PromotionGiftInvalid).WithData("Idx", gift.Idx)
+                    .WithData("Tier", breaks.First(x => x.Id == gift.PromotionBreakId).Idx);
         }
 
-        var excludedIds = exclusions.ToArray();
-        if (exclusions.Contains(id) || await Repository<PromotionProgram>().CountAsync(x => excludedIds.Contains(x.Id)) != exclusions.Count)
+        var excludedIds = exclusions.Where(x => newProgramIds?.Contains(x) != true).ToArray();
+        if (exclusions.Contains(id) || await Repository<PromotionProgram>().CountAsync(x => excludedIds.Contains(x.Id)) != excludedIds.Length)
             throw new BusinessException(PromotionErrorCodes.PromotionExclusionInvalid);
 
-        if (isNew)
-            await Repository<PromotionProgram>().InsertAsync(program);
-        else
+        var links = ProductLinks(tree.Root!, products.Values).Distinct().ToList();
+        return new(normalized, program.RuleHash, links);
+    }
+
+    public async Task SaveDetailsAsync(PromotionProgram program, IReadOnlyList<PromotionBreak> breaks,
+        IReadOnlyList<PromotionFreeItem> gifts, IReadOnlySet<Guid> exclusions, ValidatedPromotionDraft validation, bool replace)
+    {
+        var id = program.Id;
+        program.SetRules(validation.RuleTreeJson, validation.RuleHash);
+        if (replace)
         {
             // ABP advances the concurrency stamp when EF updates the aggregate itself.
             // A change to only the breaks, gifts or exclusions must also update the aggregate.
@@ -107,7 +128,7 @@ public class PromotionManager(PromotionRuleValidator validator, PromotionCatalog
         await InsertAsync(gifts);
         await InsertAsync(exclusions.Select(x => new PromotionExclusion(GuidGenerator.Create())
             { PromotionProgramId = id, ExcludedPromotionProgramId = x }));
-        var links = ProductLinks(tree.Root!, products.Values).Distinct().ToList();
+        var links = validation.ProductLinks;
         if (program.PromotionType == PromotionType.G)
             await InsertAsync(links.Select(x => new PromotionProductBundle(GuidGenerator.Create())
                 { PromotionProgramId = id, ProductId = x.ProductId, UomId = x.UomId, Quantity = x.Quantity }));
@@ -118,7 +139,7 @@ public class PromotionManager(PromotionRuleValidator validator, PromotionCatalog
 
     public async Task DeleteAsync(PromotionProgram program)
     {
-        program.EnsureOpen();
+        program.EnsureEditable();
         await ClearDetailsAsync(program.Id);
         await Repository<PromotionExclusion>().DeleteAsync(x => x.ExcludedPromotionProgramId == program.Id);
         await Repository<PromotionProgram>().DeleteAsync(program);

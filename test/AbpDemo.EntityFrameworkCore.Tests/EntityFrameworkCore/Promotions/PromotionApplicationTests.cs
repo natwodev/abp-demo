@@ -37,6 +37,7 @@ public class PromotionApplicationTests : AbpDemoEntityFrameworkCoreTestBase
         Assert.Equal(15, (await lookups.GetDimensionsAsync(PromotionType.L)).Count);
         Assert.Equal(2, (await promotions.GetPresetsAsync()).Count);
 
+        await GetRequiredService<IPromotionApprovalSetupAppService>().UpdateLevelsAsync(new([]));
         var draft = await promotions.GetNewAsync();
         draft.Code = "  w1-test  ";
         draft.Description = "Chương trình kiểm tra";

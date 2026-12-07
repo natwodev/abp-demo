@@ -1,0 +1,86 @@
+@using System.Text.Json
+@using System.Threading
+@inherits PromotionUiComponent
+@implements IDisposable
+@inject IPromotionAppService Promotions
+
+<PromoSection TestId="narrative-panel" Title="@L["PromoUI:ProgramNarrative"]">
+    <div class="promo-narrative-toolbar promo-actions">
+        <button type="button" class="btn btn-outline-secondary btn-sm" data-test-id="narrative-copy"
+                disabled="@(Updating || Busy || string.IsNullOrWhiteSpace(Narrative))" @onclick="CopyAsync">@L["PromoUI:CopyNarrative"]</button>
+        @if (Copied) { <span class="promo-muted" role="status">@L["PromoUI:NarrativeCopied"]</span> }
+        @if (Updating) { <span class="promo-muted" role="status">@L["PromoUI:UpdatingNarrative"]</span> }
+    </div>
+    @if (Error is not null) { <p class="alert alert-danger" role="alert">@Error</p> }
+    @if (Narrative is { } text)
+    {
+        <div class="promo-narrative-text" aria-busy="@(Updating ? "true" : "false")">@text</div>
+    }
+</PromoSection>
+
+@code {
+    [Parameter, EditorRequired] public string DraftJson { get; set; } = "";
+    private string? RequestedDraft { get; set; }
+    private string? Narrative { get; set; }
+    private bool Updating { get; set; }
+    private bool Copied { get; set; }
+    private CancellationTokenSource? _pending;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var draft = DraftJson;
+        if (draft == RequestedDraft)
+            return;
+
+        var first = RequestedDraft is null;
+        RequestedDraft = draft;
+        _pending?.Cancel();
+        using var request = new CancellationTokenSource();
+        _pending = request;
+        Updating = true;
+        Copied = false;
+        Error = null;
+
+        try
+        {
+            if (!first)
+                await Task.Delay(300, request.Token);
+            var input = JsonSerializer.Deserialize<SavePromotionDto>(draft)!;
+            var explanation = await Promotions.ExplainAsync(input);
+            if (!request.IsCancellationRequested)
+                Narrative = explanation.Text;
+        }
+        catch (OperationCanceledException) when (request.IsCancellationRequested) { }
+        catch (Exception exception)
+        {
+            if (!request.IsCancellationRequested)
+            {
+                Narrative = null;
+                Error = ErrorConverter.Convert(exception).Message;
+            }
+        }
+        finally
+        {
+            if (_pending == request)
+            {
+                _pending = null;
+                Updating = false;
+            }
+        }
+    }
+
+    private Task CopyAsync() => RunAsync(async () =>
+    {
+        if (Updating || string.IsNullOrWhiteSpace(Narrative))
+            return;
+        Copied = await Browser.InvokeAsync<bool>("promotionUi.copyText", Narrative);
+        if (!Copied)
+            Error = L["PromoUI:CopyFailed"];
+    });
+
+    public void Dispose()
+    {
+        _pending?.Cancel();
+        _pending = null;
+    }
+}

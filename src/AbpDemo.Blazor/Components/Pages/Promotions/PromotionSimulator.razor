@@ -102,7 +102,7 @@
                 {
                     <article class="promo-result-item" @key="item.ProgramId">
                         <h3>@item.Code · @item.Description</h3>
-                        <p>@item.Explanation</p>
+                        <p class="promo-calculation" data-test-id="calc-explain">@item.Explanation</p>
                         <Table Narrow>
                             <TableHeader><TableRow>
                                 <TableHeaderCell>@L["PromoUI:Tier"]</TableHeaderCell><TableHeaderCell>@L["PromoUI:Line"]</TableHeaderCell>
@@ -131,7 +131,7 @@
                 {
                     <article class="promo-result-item" @key="item.ProgramId">
                         <h3>@item.Code · @item.Description</h3>
-                        <p>@item.Explanation <code>@item.Reason</code></p>
+                        <p class="promo-calculation" data-test-id="reject-reason-text">@item.Explanation</p>
                     </article>
                 }
             </PromoSection>

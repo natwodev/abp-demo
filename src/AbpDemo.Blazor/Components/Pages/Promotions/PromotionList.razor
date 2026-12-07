@@ -1,4 +1,5 @@
 @page "/promotions"
+@using Microsoft.AspNetCore.WebUtilities
 @attribute [Authorize(AbpDemoPermissions.Promotions.Default)]
 @inherits PromotionUiComponent
 @inject IPromotionAppService Promotions
@@ -9,9 +10,23 @@
 <div class="promo-page">
     <header class="promo-header">
         <h1>@L["Menu:PromotionPrograms"]</h1>
-        <AuthorizeView Policy="@AbpDemoPermissions.Promotions.Create">
-            <a href="promotions/builder" class="btn btn-primary btn-sm" data-test-id="btn-new-promotion">@L["PromoUI:New"]</a>
-        </AuthorizeView>
+        <div class="promo-actions">
+            @if (CanExport && AppliedFilter is not null)
+            {
+                <a class="btn btn-outline-secondary btn-sm" href="@ExportUrl()" download data-enhance-nav="false"
+                   data-test-id="btn-export">@L["PromoUI:ExportExcel"]</a>
+            }
+            @if (CanImport)
+            {
+                <a class="btn btn-outline-secondary btn-sm" href="api/promotions/excel/template" download data-enhance-nav="false"
+                   data-test-id="btn-template">@L["PromoUI:ExcelTemplate"]</a>
+                <button class="btn btn-outline-primary btn-sm" type="button" data-test-id="btn-import"
+                        disabled="@Busy" @onclick="() => ShowImport = true">@L["PromoUI:ImportExcel"]</button>
+            }
+            <AuthorizeView Policy="@AbpDemoPermissions.Promotions.Create">
+                <a href="promotions/builder" class="btn btn-primary btn-sm" data-test-id="btn-new-promotion">@L["PromoUI:New"]</a>
+            </AuthorizeView>
+        </div>
     </header>
     @if (Error is not null)
     {
@@ -19,20 +34,27 @@
     }
     <section class="promo-card promo-content">
         <form class="promo-filters" @onsubmit="() => LoadAsync(0)" @onsubmit:preventDefault>
-            <label>@L["PromoUI:Search"] <input class="form-control form-control-sm" type="search" @bind="Search" @bind:event="oninput" /></label>
+            <label>@L["PromoUI:Search"] <input class="form-control form-control-sm" type="search" disabled="@Busy" @bind="Search" @bind:event="oninput" /></label>
             <label>@L["PromoUI:PromotionType"]
-                <select class="form-select form-select-sm" @bind="Type" @bind:after="FilterAsync">
+                <select class="form-select form-select-sm" disabled="@Busy" @bind="Type" @bind:after="FilterAsync">
                     <option value="">@L["PromoUI:All"]</option>
                     @foreach (var option in Enum.GetValues<PromotionType>()) { <option value="@option">@Label(option)</option> }
                 </select>
             </label>
             <label>@L["PromoUI:Status"]
-                <select class="form-select form-select-sm" @bind="Status" @bind:after="FilterAsync">
+                <select class="form-select form-select-sm" disabled="@(Busy || AwaitingMine)" @bind="Status" @bind:after="FilterAsync">
                     <option value="">@L["PromoUI:All"]</option>
                     @foreach (var option in Enum.GetValues<PromotionStatus>()) { <option value="@option">@Label(option)</option> }
                 </select>
             </label>
             <button class="btn btn-primary btn-sm" type="submit" disabled="@Busy">@L["PromoUI:Search"]</button>
+            @if (CanApprove)
+            {
+                <button class="btn btn-outline-primary btn-sm @(AwaitingMine ? "active" : "")" type="button" data-test-id="btn-waiting-me"
+                        aria-pressed="@(AwaitingMine ? "true" : "false")" disabled="@Busy" @onclick="ToggleAwaitingMineAsync">
+                    @L["PromoUI:AwaitingMyApproval", AwaitingCount]
+                </button>
+            }
         </form>
         <div class="promo-table-wrap" data-test-id="grid-promotions">
             <Table Narrow Hoverable>
@@ -54,14 +76,17 @@
                             <td><a href="@($"promotions/builder/{item.Id}")" @onclick:stopPropagation>@item.Code</a></td>
                             <td>@item.Description</td><td>@Label(item.PromotionType)</td><td>@Label(item.PromoBy)</td>
                             <td>@Label(item.BreakBy)</td><td>@Date(item.FromDate)</td><td>@Date(item.ToDate)</td>
-                            <td><span class="promo-status promo-status-@item.Status">@Label(item.Status)</span></td>
+                            <td>
+                                <span class="promo-status promo-status-@item.Status"
+                                      title="@item.PendingStep?.LevelName">@StatusText(item.Status, item.PendingStep?.Order, item.PendingStep?.Total ?? 0)</span>
+                            </td>
                             <td @onclick:stopPropagation>
                                 <div class="promo-actions">
                                     @if (CanDuplicate)
                                     {
                                         <a href="@($"promotions/builder?duplicate={item.Id}")" class="btn btn-outline-secondary btn-sm">@L["PromoUI:Duplicate"]</a>
                                     }
-                                    @if (item.Status == PromotionStatus.Open)
+                                    @if (item.Status.IsEditable())
                                     {
                                         <AuthorizeView Policy="@AbpDemoPermissions.Promotions.Delete">
                                             <button class="btn btn-outline-danger btn-sm" type="button" disabled="@Busy" @onclick="() => DeleteAsync(item)">@L["PromoUI:Delete"]</button>
@@ -78,6 +103,10 @@
         <PromoPager Skip="Skip" Size="PageSize" Total="Total" Disabled="Busy" Go="LoadAsync" />
     </section>
 </div>
+@if (ShowImport)
+{
+    <PromotionExcelImport Closed="() => ShowImport = false" Imported="() => LoadAsync(0)" />
+}
 
 @code {
     private const int PageSize = 20;
@@ -88,26 +117,60 @@
     private long Total { get; set; }
     private IReadOnlyList<PromotionListItemDto> Items { get; set; } = [];
     private bool CanDuplicate { get; set; }
+    private bool CanApprove { get; set; }
+    private bool CanExport { get; set; }
+    private bool CanImport { get; set; }
+    private bool ShowImport { get; set; }
+    private bool AwaitingMine { get; set; }
+    private int AwaitingCount { get; set; }
+    private PromotionListInput? AppliedFilter { get; set; }
 
     protected override async Task OnInitializedAsync()
     {
         CanDuplicate = await Permissions.IsGrantedAsync(AbpDemoPermissions.Promotions.Create) &&
             await Permissions.IsGrantedAsync(AbpDemoPermissions.Promotions.Duplicate);
+        CanApprove = await Permissions.IsGrantedAsync(AbpDemoPermissions.Promotions.Approve);
+        CanExport = await Permissions.IsGrantedAsync(AbpDemoPermissions.Promotions.Export);
+        CanImport = await Permissions.IsGrantedAsync(AbpDemoPermissions.Promotions.Import);
         await LoadAsync(0);
     }
     private void Open(Guid id) => Navigation.NavigateTo($"promotions/builder/{id}");
     private Task FilterAsync() => LoadAsync(0);
     private Task LoadAsync(int skip) => RunAsync(() => ReadAsync(skip));
 
+    private Task ToggleAwaitingMineAsync()
+    {
+        AwaitingMine = !AwaitingMine;
+        Status = AwaitingMine ? PromotionStatus.PendingApproval : null;
+        return FilterAsync();
+    }
+
     private async Task ReadAsync(int skip)
     {
-        var page = await Promotions.GetListAsync(new()
+        var filter = new PromotionListInput
         {
-            Search = Search, PromotionType = Type, Status = Status, SkipCount = skip, MaxResultCount = PageSize
-        });
+            Search = Search, PromotionType = Type, Status = Status,
+            AwaitingMyApproval = AwaitingMine, SkipCount = skip, MaxResultCount = PageSize
+        };
+        var page = await Promotions.GetListAsync(filter);
+        AppliedFilter = filter;
         Items = page.Items;
         Total = page.TotalCount;
         Skip = skip;
+        if (CanApprove)
+            AwaitingCount = await Promotions.GetAwaitingMyApprovalCountAsync();
+    }
+
+    private string ExportUrl()
+    {
+        var filter = AppliedFilter!;
+        return QueryHelpers.AddQueryString("api/promotions/excel/export", new Dictionary<string, string?>
+        {
+            [nameof(filter.Search)] = filter.Search,
+            [nameof(filter.PromotionType)] = filter.PromotionType?.ToString(),
+            [nameof(filter.Status)] = filter.Status?.ToString(),
+            [nameof(filter.AwaitingMyApproval)] = filter.AwaitingMyApproval ? "true" : null
+        });
     }
 
     private async Task DeleteAsync(PromotionListItemDto item)

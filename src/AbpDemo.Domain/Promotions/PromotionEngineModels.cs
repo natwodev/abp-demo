@@ -35,9 +35,10 @@ public sealed record EngineGift(Guid ProductId, Guid UomId, decimal Quantity, Gu
     Guid? WarehouseLocationId, Guid StockId, decimal BaseQuantity);
 public sealed record EngineCharge(Guid BudgetId, Guid? AllocationId, decimal Cost);
 public sealed record EngineAward(Guid BreakId, string BreakDescription, int? LineIdx, decimal Times,
-    decimal Discount, IReadOnlyList<EngineGift> Gifts, EngineCharge? Charge);
-public sealed record EngineApplied(Guid ProgramId, string Code, string Description, IReadOnlyList<EngineAward> Awards);
-public sealed record EngineRejected(Guid ProgramId, string Code, string Description, PromotionReason Reason);
+    decimal Discount, IReadOnlyList<EngineGift> Gifts, EngineCharge? Charge, PromotionAwardTrace? Trace = null);
+public sealed record EngineApplied(Guid ProgramId, string Code, string Description, IReadOnlyList<EngineAward> Awards, string? Explanation = null);
+public sealed record EngineRejected(Guid ProgramId, string Code, string Description, PromotionReason Reason,
+    PromotionRejectionTrace? Trace = null, string? Explanation = null);
 public sealed record EngineWarning(PromotionReason Reason, string? ProgramCode = null, Guid? ProductId = null);
 public sealed record EngineResult(decimal SubTotal, decimal DiscountTotal, decimal NetTotal,
     IReadOnlyDictionary<int, decimal> LineDiscounts, IReadOnlyList<EngineApplied> Applied,

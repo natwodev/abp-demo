@@ -27,7 +27,7 @@ public class SalesOrderAppService(PromotionCatalog catalog, PromotionEngine engi
     public virtual async Task<PromotionSimulationDto> SimulateAsync(SalesOrderInput input)
     {
         var context = await LoadAsync(input, input.IncludeOpen);
-        return await MapSimulationAsync(Calculate(context), context);
+        return await MapSimulationAsync(await ExplainAsync(Calculate(context), context.Resources), context);
     }
 
     [Authorize(AbpDemoPermissions.SalesOrders.Create)]
@@ -35,7 +35,7 @@ public class SalesOrderAppService(PromotionCatalog catalog, PromotionEngine engi
     {
         using var operation = unitOfWork.Begin(requiresNew: true, isTransactional: true, isolationLevel: IsolationLevel.Serializable);
         var context = await LoadAsync(input, false);
-        var result = Calculate(context);
+        var result = await ExplainAsync(Calculate(context), context.Resources);
         var id = GuidGenerator.Create();
         var order = new SalesOrder(id)
         {
@@ -278,12 +278,17 @@ public class SalesOrderAppService(PromotionCatalog catalog, PromotionEngine engi
         var lines = await Repository<SalesOrderLine>().GetListAsync(x => x.SalesOrderId == id);
         var discounts = await Repository<SalesOrderDiscount>().GetListAsync(x => x.SalesOrderId == id);
         var logs = await Repository<PromotionApplicationLog>().GetListAsync(x => x.SalesOrderId == id);
+        var saved = ReadExplanation(logs);
         return new(Header(order, customer.Name), order.OrderTime, order.CompanyId, order.SalesPersonId,
             order.PromotionChannelId, order.WarehouseLocationId, order.Note, await MapLinesAsync(lines),
             discounts.OrderBy(x => x.Id).Select(x => new SalesOrderDiscountDto(x.Id, x.PromotionProgramId, x.PromotionBreakId,
                 x.SalesOrderLineId, x.DiscountAmount, x.FreeProductId, x.FreeQuantity, x.PromotionBudgetId, x.BudgetCost, x.Description)).ToList(),
             logs.OrderByDescending(x => x.CreationTime).Select(x => new SalesOrderLogDto(x.Id, x.CreationTime, x.ChangeType,
-                x.DiscountDelta, x.FreeItemDelta, x.RawJson)).ToList());
+                x.DiscountDelta, x.FreeItemDelta, x.RawJson)).ToList())
+        {
+            Applied = (saved?.Applied ?? []).Where(x => x.Explanation is not null).Select(MapApplied).ToList(),
+            Rejected = (saved?.Rejected ?? []).Where(x => x.Explanation is not null).Select(MapRejected).ToList()
+        };
     }
 
     private async Task<PromotionSimulationDto> MapSimulationAsync(EngineResult result, CalculationContext context)
@@ -299,33 +304,48 @@ public class SalesOrderAppService(PromotionCatalog catalog, PromotionEngine engi
                     Quantity = gift.Quantity, IsFreeItem = true, PromotionProgramId = applied.ProgramId,
                     WarehouseId = gift.WarehouseId, WarehouseLocationId = gift.WarehouseLocationId });
         var mappedLines = await MapLinesAsync(lines);
-        var giftLines = mappedLines.Where(line => line.IsFreeItem).ToLookup(line => (line.ProductId, line.UomId));
         return new(result.SubTotal, result.DiscountTotal, result.NetTotal, mappedLines,
-            result.Applied.Select(x => new PromotionAppliedDto(x.ProgramId, x.Code, x.Description,
-                DescribeApplied(x, giftLines), x.Awards.Select(a => new PromotionAwardDto(a.BreakId, a.BreakDescription,
-                    a.LineIdx, a.Times, a.Discount, a.Gifts.Select(g => new PromotionGiftResultDto(g.ProductId,
-                        g.UomId, g.Quantity, g.WarehouseId, g.WarehouseLocationId)).ToList())).ToList())).ToList(),
-            result.Rejected.Select(x => new PromotionRejectedDto(x.ProgramId, x.Code, x.Description, x.Reason,
-                L["Reason:" + x.Reason])).ToList(),
+            result.Applied.Select(MapApplied).ToList(), result.Rejected.Select(MapRejected).ToList(),
             result.Warnings.Select(x => new PromotionWarningDto(x.Reason, x.ProgramCode, x.ProductId,
                 L["Reason:" + x.Reason])).ToList());
     }
 
-    private string DescribeApplied(EngineApplied applied, ILookup<(Guid ProductId, Guid UomId), SalesOrderLineDto> giftLines)
+    private async Task<EngineResult> ExplainAsync(EngineResult result, EngineResources resources)
     {
-        var times = applied.Awards.Sum(award => award.Times);
-        var discount = applied.Awards.Sum(award => award.Discount);
-        if (discount > 0)
-            return L["Promotion:Applied", applied.Description, times, discount];
-
-        var gifts = applied.Awards.SelectMany(award => award.Gifts).GroupBy(gift => (gift.ProductId, gift.UomId));
-        var descriptions = gifts.Select(group =>
+        var explanation = LazyServiceProvider.LazyGetRequiredService<PromotionExplanation>();
+        var refs = result.Applied.Count > 0
+            ? await LazyServiceProvider.LazyGetRequiredService<PromotionReferenceLoader>().LoadAsync(includeRules: false)
+            : new PromotionReferences();
+        return result with
         {
-            var line = giftLines[group.Key].First();
-            return L["Promotion:GiftItem", group.Sum(gift => gift.Quantity), line.UomName ?? line.UomCode, line.ProductName].Value;
-        });
-        return L["Promotion:AppliedGifts", applied.Description, times, string.Join(", ", descriptions)];
+            Applied = result.Applied.Select(x => x with { Explanation = explanation.DescribeApplied(x, refs, resources.Budgets) }).ToList(),
+            Rejected = result.Rejected.Select(x => x with { Explanation = explanation.DescribeRejected(x) }).ToList()
+        };
     }
+
+    private static EngineResult? ReadExplanation(IEnumerable<PromotionApplicationLog> logs)
+    {
+        var original = logs.OrderBy(x => x.CreationTime).FirstOrDefault();
+        if (original is null)
+            return null;
+        try
+        {
+            return JsonSerializer.Deserialize<OrderLog>(original.RawJson, PromotionRules.Json)?.Result;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static PromotionAppliedDto MapApplied(EngineApplied x) =>
+        new(x.ProgramId, x.Code, x.Description, x.Explanation ?? "",
+            x.Awards.Select(a => new PromotionAwardDto(a.BreakId, a.BreakDescription, a.LineIdx, a.Times, a.Discount,
+                a.Gifts.Select(g => new PromotionGiftResultDto(g.ProductId, g.UomId, g.Quantity, g.WarehouseId,
+                    g.WarehouseLocationId)).ToList(), a.Trace)).ToList());
+
+    private static PromotionRejectedDto MapRejected(EngineRejected x) =>
+        new(x.ProgramId, x.Code, x.Description, x.Reason, x.Explanation ?? "") { Trace = x.Trace };
 
     private async Task<IReadOnlyList<SalesOrderLineDto>> MapLinesAsync(IReadOnlyList<SalesOrderLine> lines)
     {

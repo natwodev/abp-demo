@@ -22,6 +22,10 @@
             <button class="btn btn-outline-primary btn-sm" type="button" data-test-id="level-add"
                     disabled="@(Busy || Roles.Count == 0)" @onclick="AddLevel">@L["PromoUI:AddApprovalLevel"]</button>
         </div>
+        @if (Loaded && !Valid)
+        {
+            <p class="text-body-secondary" role="status">@L["PromoUI:ApprovalSetupRequired"]</p>
+        }
         @if (Loaded)
         {
             <div class="promo-table-wrap">

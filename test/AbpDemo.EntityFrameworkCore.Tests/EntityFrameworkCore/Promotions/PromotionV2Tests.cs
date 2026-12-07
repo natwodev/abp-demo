@@ -317,6 +317,38 @@ public class PromotionV2Tests : AbpDemoEntityFrameworkCoreTestBase
     }
 
     [Fact]
+    public async Task Import_reports_child_cell_errors_without_cascading_from_invalid_programs_and_gifts()
+    {
+        using var template = await excel.GetTemplateAsync();
+        using var book = new XLWorkbook(template.GetStream());
+        FillWorkbookRow(book, 4, "PARENT", "PARENT").Cell(4).Value = "INVALID";
+        book.Worksheet("Mức").Cell("D4").Value = "1.000.000";
+        var rule = book.Worksheet("Điều kiện").Row(4);
+        rule.Cell(1).Value = "PARENT";
+        rule.Cell(2).Value = "1";
+        rule.Cell(3).Value = "INVALID";
+        FillWorkbookRow(book, 5, "GIFT", "GIFT").Cell(6).Value = "Q";
+        var gift = book.Worksheet("Hàng tặng").Row(4);
+        gift.Cell(1).Value = "GIFT";
+        gift.Cell(2).Value = 1;
+        gift.Cell(3).Value = 1;
+        gift.Cell(4).Value = "UNKNOWN-PRODUCT";
+        gift.Cell(5).Value = "THUNG";
+        gift.Cell(6).Value = "1.000.000";
+        FillWorkbookRow(book, 6, "ORPHAN", "ORPHAN").Cell(1).Value = "DIFFERENT-KEY";
+
+        using var bytes = SaveWorkbook(book);
+        using var file = Payload(bytes);
+        var result = await excel.CheckImportAsync(new(file));
+        Assert.Equal(6, result.ErrorCount);
+        Assert.Contains(result.Errors, x => x.Sheet == "Mức" && x.Row == 4 && x.Column == "Giá trị mức");
+        Assert.Contains(result.Errors, x => x.Sheet == "Điều kiện" && x.Row == 4);
+        Assert.Equal(2, result.Errors.Count(x => x.Sheet == "Hàng tặng" && x.Row == 4));
+        Assert.Equal(1, result.Errors.Count(x => x.Sheet == "Mức" && x.Row == 6));
+        Assert.DoesNotContain(result.Errors, x => x.Message.Contains("Thêm hàng tặng", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
     public async Task Images_use_bytes_limit_count_lock_pending_and_keep_builder_stamp()
     {
         var png = new byte[] { 137, 80, 78, 71, 13, 10, 26, 10, 0, 1, 2 };
@@ -380,7 +412,11 @@ public class PromotionV2Tests : AbpDemoEntityFrameworkCoreTestBase
         Assert.Equal(10, counted.CountingQuantity);
         Assert.Equal(award.Times, award.Trace.GiftTimes);
         Assert.Contains("240 Chai = 10 Thùng", gift.Explanation);
-        Assert.Contains("1 Thùng Trà chanh 350 ml", gift.Explanation);
+        Assert.Contains("10 Thùng đủ 1 lần tặng (mỗi 10 Thùng): tặng 1 Thùng Trà chanh 350 ml.", gift.Explanation);
+        var sameUnit = await orders.SimulateAsync(await OrderInputAsync("KH001", "THUNG", 10, new(2026, 12, 7)));
+        var sameUnitGift = Assert.Single(sameUnit.Applied, x => x.Code == gift.Code);
+        Assert.Contains("Hàng đủ điều kiện: Trà chanh 350 ml 10 Thùng (2.400.000 ₫).", sameUnitGift.Explanation);
+        Assert.DoesNotContain("10 Thùng = 10 Thùng", sameUnitGift.Explanation);
         var drinkDiscount = Assert.Single(preview.Applied, x => x.Code == "TET27-NGK");
         var discount = Assert.Single(drinkDiscount.Awards);
         var trace = discount.Trace!;
@@ -392,6 +428,8 @@ public class PromotionV2Tests : AbpDemoEntityFrameworkCoreTestBase
         var explanation = (await programs.ExplainAsync(source)).Text;
         Assert.Contains("Trà chanh 350 ml", explanation);
         Assert.Contains("Phần còn lại", explanation);
+        Assert.Contains("Mua từ 10 Thùng", explanation);
+        Assert.DoesNotContain("đơn vị quy đổi", explanation);
         Assert.DoesNotContain("SP001", explanation);
 
         var saved = await orders.CreateAsync(input);
@@ -420,6 +458,38 @@ public class PromotionV2Tests : AbpDemoEntityFrameworkCoreTestBase
         Assert.NotEmpty(legacy.Discounts);
         Assert.Empty(legacy.Applied);
         Assert.Empty(legacy.Rejected);
+    }
+
+    [Fact]
+    public async Task Discount_explanation_mentions_caps_and_rounding_only_when_applied()
+    {
+        using var culture = CultureHelper.Use("vi");
+        var input = await OrderInputAsync("KH001", "THUNG", 10, new(2026, 12, 7));
+        await SetDiscountAsync(4, 300_000);
+        var plain = await ExplanationAsync();
+        Assert.Contains("Giảm 4% × 2.400.000 ₫ = 96.000 ₫.", plain);
+        Assert.DoesNotContain("trần", plain);
+        Assert.DoesNotContain("làm tròn", plain);
+
+        await SetDiscountAsync(20, 300_000);
+        Assert.Contains("Giảm 20% × 2.400.000 ₫ = 480.000 ₫, vượt trần nên chỉ giảm 300.000 ₫.", await ExplanationAsync());
+
+        await SetDiscountAsync(4, 0);
+        input.Lines[0].UnitPrice = 240_000.01m;
+        Assert.Contains("96.000,004 ₫, làm tròn còn 96.000 ₫.", await ExplanationAsync());
+
+        async Task<string> ExplanationAsync() =>
+            Assert.Single((await orders.SimulateAsync(input)).Applied, x => x.Code == "TET27-NGK").Explanation!;
+
+        Task SetDiscountAsync(decimal percent, decimal cap) => WithUnitOfWorkAsync(async () =>
+        {
+            var program = await GetRequiredService<IRepository<PromotionProgram, Guid>>().GetAsync(x => x.Code == "TET27-NGK");
+            var tiers = GetRequiredService<IRepository<PromotionBreak, Guid>>();
+            var tier = await tiers.GetAsync(x => x.PromotionProgramId == program.Id && x.Idx == 2);
+            tier.Discount = percent;
+            tier.UpperLimit = cap;
+            await tiers.UpdateAsync(tier);
+        });
     }
 
     private ICurrentPrincipalAccessor Principal => GetRequiredService<ICurrentPrincipalAccessor>();

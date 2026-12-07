@@ -116,7 +116,8 @@ public partial class PromotionBuilder
     {
         var dimensions = await Lookups.GetDimensionsAsync(model.PromotionType);
         var exclusions = await Lookups.GetExclusionsAsync(model.Id == Guid.Empty ? null : model.Id);
-        var budgets = await Lookups.GetBudgetsAsync(model.PromoBy, model.FromDate);
+        var budgets = await Lookups.GetBudgetsAsync(model.PromoBy, model.FromDate,
+            model.Id == Guid.Empty ? model.DuplicateSourceId : model.Id);
         Dimensions = dimensions;
         Budgets = budgets;
         Exclusions = exclusions;

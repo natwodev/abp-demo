@@ -60,8 +60,8 @@ public class PromotionRuleEvaluator : DomainService
         if (PromotionRules.IsProductDimension(dimension))
         {
             var found = document
-                ? order.Lines.Any(x => MatchProduct(x.Product))
-                : line is not null && MatchProduct(line.Product);
+                ? order.Lines.Any(x => MatchesProduct(node, x.Product))
+                : line is not null && MatchesProduct(node, line.Product);
             return new(found, UomCode: found && !document ? node.UomCode : null);
         }
 
@@ -76,12 +76,50 @@ public class PromotionRuleEvaluator : DomainService
         };
         return new(node.Operator == "NOT_IN" ? !match : match);
 
-        bool MatchProduct(EngineProduct product)
+    }
+
+    private static bool MatchesProduct(RuleNode node, EngineProduct product)
+    {
+        var candidates = node.Dimension == "PRODUCT" ? [new DimensionValue(product.Id, product.Code)]
+            : product.Attributes.GetValueOrDefault(node.Dimension!) ?? [];
+        var inSet = MatchesAny(node.Values!, candidates);
+        return node.Operator == "NOT_IN" ? !inSet : inSet;
+    }
+
+    // Customer and order predicates are unknown in the builder. Consider both outcomes for those predicates.
+    internal static IEnumerable<string> PossibleQuantityUnits(RuleNode node, EngineProduct product)
+    {
+        var (_, units) = Possibilities(node);
+        return units.Select(code => code ?? PromotionRules.BaseUom);
+
+        (bool MayFail, HashSet<string?> Units) Possibilities(RuleNode rule)
         {
-            var candidates = dimension == "PRODUCT" ? [new DimensionValue(product.Id, product.Code)]
-                : product.Attributes.GetValueOrDefault(dimension) ?? [];
-            var inSet = MatchesAny(values, candidates);
-            return node.Operator == "NOT_IN" ? !inSet : inSet;
+            if (rule.Type == "PREDICATE" && PromotionRules.IsProductDimension(rule.Dimension))
+                return MatchesProduct(rule, product) ? (false, [rule.UomCode]) : (true, []);
+            if (rule.Type is "PREDICATE" or "MUST_HAVE")
+                return (true, [null]);
+
+            var children = (rule.Children ?? []).Select(child => Possibilities(child!)).ToList();
+            if (rule.Type == "NOT")
+                return (children[0].Units.Count > 0, children[0].MayFail ? [null] : []);
+
+            var all = rule.Type == "ALL";
+            var canFail = all ? children.Any(x => x.MayFail) : children.All(x => x.MayFail);
+            if (all && children.Any(x => x.Units.Count == 0))
+                return (true, []);
+
+            var units = new HashSet<string?>();
+            var canReach = true;
+            foreach (var child in children)
+            {
+                if (!canReach)
+                    break;
+                units.UnionWith(child.Units.Where(x => x is not null));
+                canReach = child.Units.Contains(null) || (!all && child.MayFail);
+            }
+            if (canReach && (all || children.Any(x => x.Units.Contains(null))))
+                units.Add(null);
+            return (canFail, units);
         }
     }
 

@@ -8,7 +8,7 @@ namespace AbpDemo.Promotions;
 
 internal sealed partial class PromotionWorkbook
 {
-    private sealed class ReadRow(Layout layout, IXLRow row)
+    internal sealed class ReadRow(Layout layout, IXLRow row)
     {
         public Layout Layout => layout;
         public int Index => row.RowNumber();
@@ -121,7 +121,7 @@ internal sealed partial class PromotionWorkbook
     [GeneratedRegex(@"^-?[0-9]+(?:\.[0-9]+)?$", RegexOptions.CultureInvariant)]
     private static partial Regex NumberText();
 
-    private sealed class WorkbookCellError(string field, string key) : Exception
+    internal sealed class WorkbookCellError(string field, string key) : Exception
     {
         public string Field { get; } = field;
         public string Key { get; } = key;
@@ -131,6 +131,8 @@ internal sealed partial class PromotionWorkbook
 internal sealed class WorkbookRead
 {
     public int ProgramCount { get; set; }
+    public bool HasOrphanGiftRows { get; set; }
+    public bool HasOrphanTierRows { get; set; }
     public int ErrorCount { get; private set; }
     public List<WorkbookDraft> Drafts { get; } = [];
     public List<PromotionExcelErrorDto> Errors { get; } = [];
@@ -147,6 +149,7 @@ internal sealed class WorkbookRead
 
 internal sealed record WorkbookDraft(int Row, string Key, SavePromotionDto Input)
 {
+    public bool HasRowErrors { get; set; }
     public Dictionary<int, (int Row, PromotionBreakDto Dto)> Tiers { get; } = new();
     public Dictionary<(int Tier, int Sequence), (int Row, PromotionFreeItemDto Dto)> Gifts { get; } = new();
     public Dictionary<string, (int Row, RuleNode Node)> Rules { get; } = new(StringComparer.Ordinal);

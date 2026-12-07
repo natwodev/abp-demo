@@ -1,0 +1,112 @@
+@page "/promotion-budgets"
+@using Microsoft.AspNetCore.WebUtilities
+@attribute [Authorize(AbpDemoPermissions.Promotions.Budgets)]
+@inherits PromotionUiComponent
+@inject IPromotionBudgetAppService Budgets
+
+<PageTitle>@L["Menu:PromotionBudgets"]</PageTitle>
+<div class="promo-page">
+    <header class="promo-header">
+        <h1>@L["Menu:PromotionBudgets"]</h1>
+        <div class="promo-actions">
+            @if (AppliedFilter is not null)
+            {
+                <a class="btn btn-outline-secondary btn-sm" href="@ExportUrl()" download data-enhance-nav="false"
+                   data-test-id="budget-export">@L["PromoUI:ExportExcel"]</a>
+            }
+            <AuthorizeView Policy="@AbpDemoPermissions.Promotions.BudgetsManage">
+                <a class="btn btn-outline-secondary btn-sm" href="api/promotion-budgets/excel/template" download
+                   data-enhance-nav="false" data-test-id="budget-template">@L["PromoUI:ExcelTemplate"]</a>
+                <button class="btn btn-outline-primary btn-sm" type="button" disabled="@Busy" data-test-id="budget-import"
+                        @onclick="() => ShowImport = true">@L["PromoUI:ImportExcel"]</button>
+                <a class="btn btn-primary btn-sm" href="promotion-budgets/new" data-test-id="budget-new">@L["BudgetUI:New"]</a>
+            </AuthorizeView>
+        </div>
+    </header>
+    @if (Error is not null) { <div class="alert alert-danger" role="alert">@Error</div> }
+    <section class="promo-card promo-content">
+        <form class="promo-toolbar" @onsubmit="() => LoadAsync(0)" @onsubmit:preventDefault>
+            <label>@L["PromoUI:Search"]
+                <input class="form-control form-control-sm" placeholder="@L["BudgetUI:SearchHint"]" data-test-id="budget-search"
+                       @bind="Search" @bind:event="oninput" disabled="@Busy" />
+            </label>
+            <label>@L["PromoUI:Status"]
+                <select class="form-select form-select-sm" data-test-id="budget-status" @bind="Status"
+                        @bind:after="() => LoadAsync(0)" disabled="@Busy">
+                    <option value="">@L["PromoUI:All"]</option>
+                    @foreach (var status in Enum.GetValues<BudgetStatus>())
+                    {
+                        <option value="@status">@Label(status)</option>
+                    }
+                </select>
+            </label>
+            <button class="btn btn-primary btn-sm" type="submit" disabled="@Busy">@L["PromoUI:Search"]</button>
+        </form>
+        <div class="promo-table-wrap" data-test-id="budget-grid">
+            <table class="table table-sm table-hover promo-budget-grid">
+                <thead><tr>
+                    <th scope="col">@L["PromoUI:Code"]</th><th scope="col">@L["PromoUI:Description"]</th>
+                    <th scope="col">@L["BudgetUI:Target"]</th><th scope="col">@L["BudgetUI:Unit"]</th>
+                    <th scope="col">@L["BudgetUI:Period"]</th><th scope="col">@L["PromoUI:Status"]</th>
+                    <th scope="col">@L["BudgetUI:Total"]</th><th scope="col">@L["BudgetUI:Allocated"]</th>
+                    <th scope="col">@L["BudgetUI:Used"]</th><th scope="col">@L["BudgetUI:Remaining"]</th>
+                    <th scope="col">@L["BudgetUI:UsagePercent"]</th>
+                </tr></thead>
+                <tbody>
+                    @foreach (var row in Items)
+                    {
+                        var percent = row.Total == 0 ? 0 : Math.Clamp(row.Used / row.Total * 100m, 0m, 100m);
+                        <tr @key="row.Id">
+                            <th scope="row"><a href="@($"promotion-budgets/{row.Id}")">@row.Code</a></th>
+                            <td>@row.Description</td><td>@Label(row.AllocateTo)</td><td>@Label(row.ApplyFor)</td>
+                            <td>@Date(row.FromDate) – @Date(row.ToDate)</td>
+                            <td><span class="promo-status promo-status-@row.Status">@Label(row.Status)</span></td>
+                            <td>@FormatBudget(row.Total, row.ApplyFor)</td><td>@FormatBudget(row.Allocated, row.ApplyFor)</td>
+                            <td>@FormatBudget(row.Used, row.ApplyFor)</td><td>@FormatBudget(row.Remaining, row.ApplyFor)</td>
+                            <td><progress value="@percent.ToString(CultureInfo.InvariantCulture)" max="100"
+                                          aria-label="@L["BudgetUI:UsagePercent"]"></progress> @Number(decimal.Round(percent, 1))%</td>
+                        </tr>
+                    }
+                    @if (Items.Count == 0)
+                    {
+                        <tr><td colspan="11">@L[Busy ? "PromoUI:Loading" : "PromoUI:NoResults"]</td></tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <PromoPager Total="Total" Skip="Skip" Size="PageSize" Disabled="Busy" Go="LoadAsync" />
+    </section>
+</div>
+@if (ShowImport)
+{
+    <PromotionExcelImport ForBudgets="true" Closed="() => ShowImport = false" Imported="() => LoadAsync(0)" />
+}
+
+@code {
+    private const int PageSize = 20;
+    private string? Search { get; set; }
+    private BudgetStatus? Status { get; set; }
+    private long Total { get; set; }
+    private int Skip { get; set; }
+    private bool ShowImport { get; set; }
+    private PromotionBudgetListInput? AppliedFilter { get; set; }
+    private IReadOnlyList<PromotionBudgetItemDto> Items { get; set; } = [];
+
+    protected override Task OnInitializedAsync() => LoadAsync(0);
+
+    private Task LoadAsync(int skip) => RunAsync(async () =>
+    {
+        var filter = new PromotionBudgetListInput { Search = Search, Status = Status, SkipCount = skip, MaxResultCount = PageSize };
+        var page = await Budgets.GetListAsync(filter);
+        AppliedFilter = filter;
+        Items = page.Items;
+        Total = page.TotalCount;
+        Skip = skip;
+    });
+
+    private string ExportUrl() => QueryHelpers.AddQueryString("api/promotion-budgets/excel/export", new Dictionary<string, string?>
+    {
+        [nameof(Search)] = AppliedFilter?.Search,
+        [nameof(Status)] = AppliedFilter?.Status?.ToString()
+    });
+}

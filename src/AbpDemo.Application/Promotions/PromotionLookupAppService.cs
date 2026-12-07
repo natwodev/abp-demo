@@ -94,11 +94,19 @@ public class PromotionLookupAppService : AbpDemoAppService, IPromotionLookupAppS
         (await Repository<WarehouseLocation>().GetListAsync(x => x.WarehouseId == warehouseId))
             .OrderBy(x => x.Code).Select(x => new PromotionLookupDto(x.Id, x.Code, x.Name, x.WarehouseId)).ToList();
 
-    public virtual async Task<IReadOnlyList<PromotionBudgetLookupDto>> GetBudgetsAsync(PromoBy promoBy, DateOnly fromDate) =>
-        (await Repository<PromotionBudget>().GetListAsync(x => x.Status == BudgetStatus.Completed &&
-            x.FromDate <= fromDate && x.ToDate >= fromDate)).Where(x => PromotionRules.AcceptsBudget(promoBy, x.ApplyFor))
-            .OrderBy(x => x.Code).Select(x => new PromotionBudgetLookupDto(x.Id, x.Code, x.Description, x.ApplyFor, x.RemainingBudget))
-            .ToList();
+    public virtual async Task<IReadOnlyList<PromotionBudgetLookupDto>> GetBudgetsAsync(PromoBy promoBy, DateOnly fromDate,
+        Guid? programId = null)
+    {
+        var linked = programId is { } id
+            ? (await Repository<PromotionBreak>().GetListAsync(x => x.PromotionProgramId == id && x.PromotionBudgetId.HasValue))
+                .Select(x => x.PromotionBudgetId!.Value).Distinct().ToArray() : [];
+        var units = Enum.GetValues<BudgetUnit>().Where(x => PromotionRules.AcceptsBudget(promoBy, x)).ToArray();
+        var budgets = await Repository<PromotionBudget>().GetListAsync(x => linked.Contains(x.Id) ||
+            (x.Status == BudgetStatus.Completed && x.FromDate <= fromDate && x.ToDate >= fromDate && units.Contains(x.ApplyFor)));
+        return budgets.OrderBy(x => x.Code).Select(x => new PromotionBudgetLookupDto(x.Id, x.Code, x.Description,
+            x.ApplyFor, x.TotalBudget - x.UsedBudget,
+            x.Status == BudgetStatus.Completed && x.FromDate <= fromDate && x.ToDate >= fromDate && units.Contains(x.ApplyFor))).ToList();
+    }
 
     public virtual async Task<IReadOnlyList<PromotionLookupDto>> GetExclusionsAsync(Guid? programId = null, string? search = null) =>
         Filter((await Repository<PromotionProgram>().GetListAsync(x => x.Id != programId))

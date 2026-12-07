@@ -256,7 +256,7 @@
                             <strong>@Label(entry.Action)
                                 @if (entry.ApprovalOrder is { } order)
                                 {
-                                    <small>@L["PromoUI:ApprovalLevelNumber", order, entry.ApprovalLevelName ?? ""]</small>
+                                    <small class="ms-2">@L["PromoUI:ApprovalLevelNumber", order, entry.ApprovalLevelName ?? ""]</small>
                                 }
                             </strong>
                             <span>@Actor(entry.CreatorName, entry.CreatorId)</span><time class="promo-muted">@Stamp(entry.CreationTime)</time>

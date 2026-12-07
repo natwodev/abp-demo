@@ -71,8 +71,9 @@ public class PromotionPredicatePreset(Guid id) : CreationAuditedAggregateRoot<Gu
     public bool IsShared { get; set; }
 }
 
-public class PromotionBudget(Guid id) : Entity<Guid>(id)
+public class PromotionBudget(Guid id) : Entity<Guid>(id), Volo.Abp.Domain.Entities.IHasConcurrencyStamp
 {
+    public string ConcurrencyStamp { get; set; } = Guid.NewGuid().ToString("N");
     public string Code { get; set; } = "";
     public string Description { get; set; } = "";
     public BudgetAllocationTarget AllocateTo { get; set; }

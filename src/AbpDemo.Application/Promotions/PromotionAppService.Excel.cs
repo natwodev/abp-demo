@@ -130,6 +130,8 @@ public partial class PromotionAppService
                     plan.Exclusions.Add(id.Value);
             }
 
+            if (draft.HasRowErrors)
+                continue;
             PromotionMapping.Apply(draft.Input, plan.Program);
             (plan.Breaks, plan.Gifts) = BuildDetails(plan.Program.Id, draft.Input);
             try
@@ -140,6 +142,9 @@ public partial class PromotionAppService
             catch (BusinessException ex)
             {
                 var code = ex.Code ?? "AbpDemo:PromotionFields";
+                if ((read.HasOrphanGiftRows && code == PromotionErrorCodes.PromotionBreakGiftRequired) ||
+                    (read.HasOrphanTierRows && code == PromotionErrorCodes.PromotionBreakRequired))
+                    continue;
                 var message = L[code].Value;
                 foreach (System.Collections.DictionaryEntry item in ex.Data)
                     message = message.Replace("{" + item.Key + "}", Convert.ToString(item.Value, CultureInfo.InvariantCulture));

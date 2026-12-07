@@ -102,18 +102,7 @@ internal sealed partial class PromotionWorkbook(IStringLocalizer<AbpDemoResource
     {
         var result = new WorkbookRead();
         XLWorkbook workbook;
-        try
-        {
-            using (var zip = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: true))
-                if (zip.Entries.Count > 4096 || zip.Entries.Sum(x => (decimal)x.Length) > 128 * 1024 * 1024)
-                    throw new InvalidDataException();
-            stream.Position = 0;
-            using (var package = SpreadsheetDocument.Open(stream, isEditable: false))
-                if (package.DocumentType != SpreadsheetDocumentType.Workbook)
-                    throw new InvalidDataException();
-            stream.Position = 0;
-            workbook = new XLWorkbook(stream);
-        }
+        try { workbook = OpenWorkbook(stream); }
         catch (Exception ex) when (ex is not (OperationCanceledException or OutOfMemoryException or AccessViolationException))
         {
             result.Add(new(Sheet("Programs"), null, null, L("InvalidWorkbook")));
@@ -145,6 +134,9 @@ internal sealed partial class PromotionWorkbook(IStringLocalizer<AbpDemoResource
                 return result;
 
             var drafts = new Dictionary<string, WorkbookDraft>(StringComparer.OrdinalIgnoreCase);
+            var declaredKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var declaredTiers = new HashSet<(string Key, int Tier)>();
+            var invalidKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var r in Rows(Programs).Take(201))
             {
                 if (++result.ProgramCount > 200)
@@ -152,72 +144,98 @@ internal sealed partial class PromotionWorkbook(IStringLocalizer<AbpDemoResource
                     AddIssue(result, Programs, r.Index, "Code", "TooMany");
                     return result;
                 }
-                Process(r, () =>
+                var key = Check(r, () => r.Required("Key"));
+                if (key is not null && !declaredKeys.Add(key))
                 {
-                    var key = r.Required("Key");
-                    var input = ReadProgram(r);
-                    if (!drafts.TryAdd(key, new(r.Index, key, input)))
-                        throw new WorkbookCellError("Key", "Duplicate");
-                });
+                    AddIssue(result, Programs, r.Index, "Key", "Duplicate");
+                    invalidKeys.Add(key);
+                    continue;
+                }
+                var input = Check(r, () => ReadProgram(r));
+                if (key is not null && input is not null)
+                    drafts.Add(key, new(r.Index, key, input));
             }
             if (result.ProgramCount == 0)
                 AddIssue(result, Programs, 4, "Code", "Empty");
+
             foreach (var r in Rows(Tiers))
-                Process(r, () =>
-                {
-                    var draft = FindDraft(r);
-                    var index = r.PositiveInteger("Tier");
-                    var dto = ReadTier(r, index);
-                    if (!draft.Tiers.TryAdd(index, (r.Index, dto)))
-                        throw new WorkbookCellError("Tier", "Duplicate");
-                });
+            {
+                var before = result.ErrorCount;
+                var key = ReadChildKey(r, out var draft);
+                var index = Check(r, () => r.PositiveInteger("Tier"));
+                if (key is null || !declaredKeys.Contains(key))
+                    result.HasOrphanTierRows = true;
+                if (key is not null && index > 0 && !declaredTiers.Add((key.ToUpperInvariant(), index)))
+                    AddIssue(result, Tiers, r.Index, "Tier", "Duplicate");
+                var dto = ReadTier(r, index, error => AddIssue(result, Tiers, r.Index, error.Field, error.Key));
+                if (MarkInvalid(key, before) && draft is not null)
+                    draft.Tiers.Add(index, (r.Index, dto));
+            }
+
             foreach (var r in Rows(Gifts))
-                Process(r, () =>
-                {
-                    var draft = FindDraft(r);
-                    var tier = r.PositiveInteger("Tier");
-                    if (!draft.Tiers.ContainsKey(tier))
-                        throw new WorkbookCellError("Tier", "Reference");
-                    var seq = r.PositiveInteger("Sequence");
-                    var dto = ReadGift(r, seq);
-                    if (!draft.Gifts.TryAdd((tier, seq), (r.Index, dto)))
-                        throw new WorkbookCellError("Sequence", "Duplicate");
-                });
+            {
+                var before = result.ErrorCount;
+                var key = ReadChildKey(r, out var draft);
+                var tier = Check(r, () => r.PositiveInteger("Tier"));
+                if (key is not null && declaredKeys.Contains(key) && tier > 0 &&
+                    !declaredTiers.Contains((key.ToUpperInvariant(), tier)))
+                    AddIssue(result, Gifts, r.Index, "Tier", "Reference");
+                var seq = Check(r, () => r.PositiveInteger("Sequence"));
+                var dto = ReadGift(r, seq, error => AddIssue(result, Gifts, r.Index, error.Field, error.Key));
+                if (key is null || !declaredKeys.Contains(key))
+                    result.HasOrphanGiftRows = true;
+                if (draft is not null && result.ErrorCount == before && !draft.Gifts.TryAdd((tier, seq), (r.Index, dto)))
+                    AddIssue(result, Gifts, r.Index, "Sequence", "Duplicate");
+                MarkInvalid(key, before);
+            }
+
             foreach (var r in Rows(Rules))
-                Process(r, () =>
+            {
+                var before = result.ErrorCount;
+                var key = ReadChildKey(r, out var draft);
+                var path = Check(r, () =>
                 {
-                    var draft = FindDraft(r);
-                    var path = r.Required("Node");
-                    if (!NodePath().IsMatch(path) || path.Count(x => x == '.') > 9)
-                        throw new WorkbookCellError("Node", "InvalidNode");
-                    var node = ReadRule(r);
-                    if (!draft.Rules.TryAdd(path, (r.Index, node)))
-                        throw new WorkbookCellError("Node", "Duplicate");
+                    var value = r.Required("Node");
+                    return NodePath().IsMatch(value) && value.Count(x => x == '.') <= 9
+                        ? value : throw new WorkbookCellError("Node", "InvalidNode");
                 });
+                var node = Check(r, () => ReadRule(r));
+                if (draft is not null && path is not null && node is not null && !draft.Rules.TryAdd(path, (r.Index, node)))
+                    AddIssue(result, Rules, r.Index, "Node", "Duplicate");
+                MarkInvalid(key, before);
+            }
+
             foreach (var r in Rows(Exclusions))
-                Process(r, () =>
-                {
-                    var draft = FindDraft(r);
-                    var code = r.Required("ExcludedCode");
-                    if (!draft.Exclusions.TryAdd(code, r.Index))
-                        throw new WorkbookCellError("ExcludedCode", "Duplicate");
-                });
+            {
+                var before = result.ErrorCount;
+                var key = ReadChildKey(r, out var draft);
+                var code = Check(r, () => r.Required("ExcludedCode"));
+                if (draft is not null && code is not null && !draft.Exclusions.TryAdd(code, r.Index))
+                    AddIssue(result, Exclusions, r.Index, "ExcludedCode", "Duplicate");
+                MarkInvalid(key, before);
+            }
 
             foreach (var draft in drafts.Values)
             {
-                foreach (var (index, (row, tier)) in draft.Tiers.OrderBy(x => x.Key))
+                if (!invalidKeys.Contains(draft.Key))
                 {
-                    if (index != draft.Input.Breaks.Count + 1)
-                        AddIssue(result, Tiers, row, "Tier", "Sequence");
-                    draft.Input.Breaks.Add(tier);
-                    foreach (var (key, (giftRow, gift)) in draft.Gifts.Where(x => x.Key.Tier == index).OrderBy(x => x.Key.Sequence))
+                    var before = result.ErrorCount;
+                    foreach (var (index, (row, tier)) in draft.Tiers.OrderBy(x => x.Key))
                     {
-                        if (key.Sequence != tier.FreeItems.Count + 1)
-                            AddIssue(result, Gifts, giftRow, "Sequence", "Sequence");
-                        tier.FreeItems.Add(gift);
+                        if (index != draft.Input.Breaks.Count + 1)
+                            AddIssue(result, Tiers, row, "Tier", "Sequence");
+                        draft.Input.Breaks.Add(tier);
+                        foreach (var (key, (giftRow, gift)) in draft.Gifts.Where(x => x.Key.Tier == index).OrderBy(x => x.Key.Sequence))
+                        {
+                            if (key.Sequence != tier.FreeItems.Count + 1)
+                                AddIssue(result, Gifts, giftRow, "Sequence", "Sequence");
+                            tier.FreeItems.Add(gift);
+                        }
                     }
+                    BuildTree(draft, result);
+                    MarkInvalid(draft.Key, before);
                 }
-                BuildTree(draft, result);
+                draft.HasRowErrors = invalidKeys.Contains(draft.Key);
                 result.Drafts.Add(draft);
             }
             return result;
@@ -227,17 +245,33 @@ internal sealed partial class PromotionWorkbook(IStringLocalizer<AbpDemoResource
                     c.f != "Explanation" && !row.Cell(c.i + 1).IsEmpty(XLCellsUsedOptions.Contents)))
                 .Select(row => new ReadRow(layout, row));
 
-            void Process(ReadRow row, Action action)
+            T? Check<T>(ReadRow row, Func<T> read)
             {
-                try { action(); }
+                try { return read(); }
                 catch (WorkbookCellError error)
                 {
                     AddIssue(result, row.Layout, row.Index, error.Field, error.Key);
+                    return default;
                 }
             }
 
-            WorkbookDraft FindDraft(ReadRow row) =>
-                drafts.TryGetValue(row.Required("Key"), out var draft) ? draft : throw new WorkbookCellError("Key", "Reference");
+            string? ReadChildKey(ReadRow row, out WorkbookDraft? draft)
+            {
+                var key = Check(row, () => row.Required("Key"));
+                if (key is not null && !declaredKeys.Contains(key))
+                    AddIssue(result, row.Layout, row.Index, "Key", "Reference");
+                draft = key is null ? null : drafts.GetValueOrDefault(key);
+                return key;
+            }
+
+            bool MarkInvalid(string? key, int before)
+            {
+                if (result.ErrorCount == before)
+                    return true;
+                if (key is not null)
+                    invalidKeys.Add(key);
+                return false;
+            }
         }
     }
 
@@ -285,23 +319,37 @@ internal sealed partial class PromotionWorkbook(IStringLocalizer<AbpDemoResource
         SuggestionThresholdType = r.OptionalEnum<ThresholdType>("Threshold"), SuggestionThresholdValue = r.Decimal("ThresholdValue")
     };
 
-    private PromotionBreakDto ReadTier(ReadRow r, int index) => new()
+    private PromotionBreakDto ReadTier(ReadRow r, int index, Action<WorkbookCellError> issue) => new()
     {
-        Idx = index, Description = r.Required("Description"),
-        BreakValue = r.Decimal("BreakValue") ?? throw new WorkbookCellError("BreakValue", "Required"),
-        Discount = r.Decimal("Discount") ?? 0, MaxCount = r.Integer("MaxCount"), UpperLimit = r.Decimal("Cap") ?? 0,
-        PromotionBudgetId = ReferenceId(r, "Budget", "BUDGET"),
-        SuggestedThresholdType = r.OptionalEnum<ThresholdType>("Threshold"), SuggestedThresholdValue = r.Decimal("ThresholdValue")
+        Idx = index, Description = ReadCell(() => r.Required("Description"), issue) ?? "",
+        BreakValue = ReadCell(() => r.Decimal("BreakValue") ?? throw new WorkbookCellError("BreakValue", "Required"), issue),
+        Discount = ReadCell(() => r.Decimal("Discount") ?? 0, issue),
+        MaxCount = ReadCell(() => r.Integer("MaxCount"), issue),
+        UpperLimit = ReadCell(() => r.Decimal("Cap") ?? 0, issue),
+        PromotionBudgetId = ReadCell(() => ReferenceId(r, "Budget", "BUDGET"), issue),
+        SuggestedThresholdType = ReadCell(() => r.OptionalEnum<ThresholdType>("Threshold"), issue),
+        SuggestedThresholdValue = ReadCell(() => r.Decimal("ThresholdValue"), issue)
     };
 
-    private PromotionFreeItemDto ReadGift(ReadRow r, int idx) => new()
+    private PromotionFreeItemDto ReadGift(ReadRow r, int idx, Action<WorkbookCellError> issue) => new()
     {
         Idx = idx,
-        ProductId = ReferenceId(r, "Product", "PRODUCT", required: true)!.Value,
-        UomId = ReferenceId(r, "Uom", "UOM", required: true)!.Value,
-        Quantity = r.Decimal("Quantity") ?? throw new WorkbookCellError("Quantity", "Required"),
-        WarehouseId = ReferenceId(r, "Warehouse", "WAREHOUSE"), WarehouseLocationId = ReferenceId(r, "Location", "LOCATION")
+        ProductId = ReadCell(() => ReferenceId(r, "Product", "PRODUCT", required: true)!.Value, issue),
+        UomId = ReadCell(() => ReferenceId(r, "Uom", "UOM", required: true)!.Value, issue),
+        Quantity = ReadCell(() => r.Decimal("Quantity") ?? throw new WorkbookCellError("Quantity", "Required"), issue),
+        WarehouseId = ReadCell(() => ReferenceId(r, "Warehouse", "WAREHOUSE"), issue),
+        WarehouseLocationId = ReadCell(() => ReferenceId(r, "Location", "LOCATION"), issue)
     };
+
+    private static T? ReadCell<T>(Func<T> read, Action<WorkbookCellError> issue)
+    {
+        try { return read(); }
+        catch (WorkbookCellError error)
+        {
+            issue(error);
+            return default;
+        }
+    }
 
     private Guid? ReferenceId(ReadRow r, string field, string kind, bool required = false)
     {
@@ -492,7 +540,20 @@ internal sealed partial class PromotionWorkbook(IStringLocalizer<AbpDemoResource
         }
     }
 
-    private static void Decorate(IXLWorksheet sheet, int columns)
+    internal static XLWorkbook OpenWorkbook(Stream stream)
+    {
+        using (var zip = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: true))
+            if (zip.Entries.Count > 4096 || zip.Entries.Sum(x => (decimal)x.Length) > 128 * 1024 * 1024)
+                throw new InvalidDataException();
+        stream.Position = 0;
+        using (var package = SpreadsheetDocument.Open(stream, isEditable: false))
+            if (package.DocumentType != SpreadsheetDocumentType.Workbook)
+                throw new InvalidDataException();
+        stream.Position = 0;
+        return new XLWorkbook(stream);
+    }
+
+    internal static void Decorate(IXLWorksheet sheet, int columns)
     {
         var title = sheet.Range(1, 1, 1, columns);
         title.Merge();
@@ -507,7 +568,7 @@ internal sealed partial class PromotionWorkbook(IStringLocalizer<AbpDemoResource
         sheet.SheetView.FreezeRows(3);
     }
 
-    private static void WriteRow(IXLWorksheet sheet, int row, params object?[] values)
+    internal static void WriteRow(IXLWorksheet sheet, int row, params object?[] values)
     {
         for (var i = 0; i < values.Length; i++)
         {

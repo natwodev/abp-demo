@@ -53,6 +53,9 @@ public abstract class PromotionUiComponent : AbpDemoComponentBase
             ? L["PromoUI:PendingStep", Label(status), order.Value, total] : Label(status);
     protected static string Date(DateOnly? value) => value?.ToString("d", CultureInfo.CurrentCulture) ?? "—";
     protected static string Number(decimal value) => value.ToString("#,0.####", CultureInfo.CurrentCulture);
+    protected string FormatBudget(decimal value, BudgetUnit unit) =>
+        unit == BudgetUnit.Amount ? L["Explanation:Money", Number(value)] : Number(value);
+
     protected static string Money(decimal value) => value.ToString("N2", CultureInfo.CurrentCulture);
     protected static string Stamp(DateTime value) => value.ToString("g", CultureInfo.CurrentCulture);
 }

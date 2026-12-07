@@ -1,0 +1,333 @@
+@page "/promotion-budgets/new"
+@page "/promotion-budgets/{Id:guid}"
+@attribute [Authorize(AbpDemoPermissions.Promotions.Budgets)]
+@inherits PromotionUiComponent
+@inject IPromotionBudgetAppService Budgets
+@inject Volo.Abp.Authorization.Permissions.IPermissionChecker Permissions
+@inject NavigationManager Navigation
+
+<PageTitle>@L["Menu:PromotionBudgets"]</PageTitle>
+<div class="promo-page">
+    <header class="promo-header">
+        <div>
+            <h1>@(Detail is { } detail ? $"{detail.Budget.Code} · {detail.Budget.Description}" : L["BudgetUI:New"].Value)</h1>
+            <span class="promo-status promo-status-@Status" data-test-id="budget-status">@Label(Status)</span>
+        </div>
+        <div class="promo-actions">
+            <a class="btn btn-outline-secondary btn-sm" href="promotion-budgets">@L["PromoUI:Back"]</a>
+            @if (Detail is { } current)
+            {
+                <a class="btn btn-outline-secondary btn-sm" href="@($"api/promotion-budgets/excel/export?id={current.Budget.Id}")"
+                   download data-enhance-nav="false" data-test-id="budget-export">@L["PromoUI:ExportExcel"]</a>
+                @if (CanManage)
+                {
+                    @if (Status == BudgetStatus.Open)
+                    {
+                        <button class="btn btn-outline-primary btn-sm" type="button" disabled="@(Busy || Dirty)"
+                                data-test-id="budget-complete" @onclick="CompleteAsync">@L["PromoUI:Complete"]</button>
+                    }
+                    else
+                    {
+                        <button class="btn btn-outline-primary btn-sm" type="button" disabled="@Busy"
+                                data-test-id="budget-reopen" @onclick="ReopenAsync">@L["BudgetUI:Reopen"]</button>
+                    }
+                    @if (!current.HasUsage && current.UsedBy.Count == 0)
+                    {
+                        <button class="btn btn-outline-danger btn-sm" type="button" disabled="@Busy"
+                                data-test-id="budget-delete" @onclick="DeleteAsync">@L["PromoUI:Delete"]</button>
+                    }
+                }
+            }
+            @if (Editable)
+            {
+                <button class="btn btn-primary btn-sm" type="submit" form="budget-form" disabled="@Busy"
+                        data-test-id="budget-save">@L["PromoUI:Save"]</button>
+            }
+        </div>
+    </header>
+
+    @if (Error is not null) { <div class="alert alert-danger" role="alert">@Error</div> }
+    @if (Saved) { <div class="alert alert-success" role="status">@L["BudgetUI:Saved"]</div> }
+    @if (Busy && !Loaded) { <p role="status">@L["PromoUI:Loading"]</p> }
+    @if (Loaded)
+    {
+        @if (Dirty && Detail is not null)
+        {
+            <p class="promo-muted" role="status">@L["BudgetUI:SaveBeforeComplete"]</p>
+        }
+        @if (Status == BudgetStatus.Completed)
+        {
+            <p class="promo-muted">@L["BudgetUI:CompletedHint"]</p>
+        }
+        @if (TypeLocked && CanManage && Status == BudgetStatus.Open)
+        {
+            <p class="promo-muted">@L["BudgetUI:TypeLockedHint"]</p>
+        }
+        <form id="budget-form" @onsubmit="SaveAsync" @onsubmit:preventDefault>
+            <section class="promo-card promo-content mb-3">
+                <h2>@L["PromoUI:General"]</h2>
+                <fieldset disabled="@(!Editable || Busy)" class="promo-budget-fields">
+                    <label>@L["PromoUI:Code"]
+                        <input class="form-control form-control-sm text-uppercase" maxlength="32" required data-test-id="budget-code"
+                               @bind="Draft.Code" @bind:event="oninput" @bind:after="Edited" />
+                    </label>
+                    <label class="promo-budget-description">@L["PromoUI:Description"]
+                        <input class="form-control form-control-sm" maxlength="255" required data-test-id="budget-description"
+                               @bind="Draft.Description" @bind:event="oninput" @bind:after="Edited" />
+                    </label>
+                    <label>@L["BudgetUI:Unit"]
+                        <select class="form-select form-select-sm" disabled="@TypeLocked" data-test-id="budget-unit"
+                                @bind="Draft.ApplyFor" @bind:after="Edited">
+                            @foreach (var unit in Enum.GetValues<BudgetUnit>()) { <option value="@unit">@Label(unit)</option> }
+                        </select>
+                    </label>
+                    <label>@L["BudgetUI:Target"]
+                        <select class="form-select form-select-sm" disabled="@TypeLocked" data-test-id="budget-target"
+                                @bind="Draft.AllocateTo" @bind:after="Edited">
+                            @foreach (var target in Enum.GetValues<BudgetAllocationTarget>()) { <option value="@target">@Label(target)</option> }
+                        </select>
+                    </label>
+                    <label>@L["PromoUI:FromDate"]
+                        <input class="form-control form-control-sm" type="date" required data-test-id="budget-from"
+                               @bind="Draft.FromDate" @bind:after="Edited" />
+                    </label>
+                    <label>@L["PromoUI:ToDate"]
+                        <input class="form-control form-control-sm" type="date" required data-test-id="budget-to"
+                               @bind="Draft.ToDate" @bind:after="Edited" />
+                    </label>
+                    <label>@L["BudgetUI:Total"]
+                        <PromoNumberInput TValue="decimal" min="0" step="0.0001" data-test-id="budget-total"
+                                          @bind-Value="Draft.Total" @bind-Value:after="Edited" />
+                    </label>
+                </fieldset>
+                @if (Detail is { } snapshot)
+                {
+                    <dl class="promo-budget-summary">
+                        <div><dt>@L["BudgetUI:Used"]</dt><dd>@FormatBudget(snapshot.Budget.Used, Draft.ApplyFor)</dd></div>
+                        <div><dt>@L["BudgetUI:Remaining"]</dt><dd>@FormatBudget(Draft.Total - snapshot.Budget.Used, Draft.ApplyFor)</dd></div>
+                    </dl>
+                }
+            </section>
+            <section class="promo-card promo-content mb-3">
+                <div class="promo-header">
+                    <h2>@L["BudgetUI:Allocations"]</h2>
+                    @if (Editable)
+                    {
+                        <div class="promo-actions">
+                            <button type="button" class="btn btn-outline-secondary btn-sm" data-test-id="allocation-split"
+                                    disabled="@(Busy || Draft.Allocations.Count == 0)" @onclick="Split">@L["BudgetUI:Split"]</button>
+                            <button type="button" class="btn btn-outline-primary btn-sm" data-test-id="allocation-add"
+                                    disabled="@Busy" @onclick="AddAllocation">@L["BudgetUI:AddAllocation"]</button>
+                        </div>
+                    }
+                </div>
+                <p class="promo-muted">@L["BudgetUI:AllocationRule"]</p>
+                <div class="promo-table-wrap">
+                    <table class="table table-sm align-middle">
+                        <thead><tr>
+                            <th scope="col">@Label(Draft.AllocateTo)</th><th scope="col">@L["BudgetUI:Amount"]</th>
+                            <th scope="col">@L["BudgetUI:Used"]</th><th scope="col">@L["BudgetUI:Remaining"]</th>
+                            @if (Editable) { <th scope="col">@L["PromoUI:Actions"]</th> }
+                        </tr></thead>
+                        <tbody>
+                            @foreach (var row in Draft.Allocations)
+                            {
+                                var previous = Previous(row);
+                                <tr @key="row" data-test-id="allocation-row">
+                                    <td><PromoLookupSelect Items="Targets" Value="row.TargetId" ValueChanged="id => ChangeTarget(row, id)"
+                                            Label="@Label(Draft.AllocateTo)" TestId="allocation-target"
+                                            Disabled="@(!Editable || Busy || previous?.HasUsage == true)" /></td>
+                                    <td><PromoNumberInput TValue="decimal" min="0" step="0.0001" disabled="@(!Editable || Busy)"
+                                            data-test-id="allocation-amount" aria-label="@L["BudgetUI:Amount"]"
+                                            @bind-Value="row.Amount" @bind-Value:after="Edited" /></td>
+                                    <td>@FormatBudget(previous?.Used ?? 0, Draft.ApplyFor)</td>
+                                    <td>@FormatBudget(row.Amount - (previous?.Used ?? 0), Draft.ApplyFor)</td>
+                                    @if (Editable)
+                                    {
+                                        <td><button class="btn btn-outline-danger btn-sm" type="button" data-test-id="allocation-remove"
+                                                    disabled="@(Busy || previous?.HasUsage == true)"
+                                                    @onclick="() => RemoveAllocation(row)">@L["PromoUI:Delete"]</button></td>
+                                    }
+                                </tr>
+                            }
+                            @if (Draft.Allocations.Count == 0)
+                            {
+                                <tr><td colspan="@(Editable ? 5 : 4)">@L["PromoUI:NoResults"]</td></tr>
+                            }
+                        </tbody>
+                        <tfoot><tr><th scope="row">@L["BudgetUI:Allocated"]</th>
+                            <td colspan="@(Editable ? 4 : 3)">@FormatBudget(Draft.Allocations.Sum(x => x.Amount), Draft.ApplyFor)</td>
+                        </tr></tfoot>
+                    </table>
+                </div>
+            </section>
+        </form>
+        <section class="promo-card promo-content mb-3" data-test-id="budget-usedby">
+            <h2>@L["BudgetUI:UsedBy"]</h2>
+            @if (Detail is not { UsedBy.Count: > 0 }) { <p class="promo-muted">@L["PromoUI:NoResults"]</p> }
+            else
+            {
+                <ul>
+                    @foreach (var link in Detail.UsedBy)
+                    {
+                        <li><a href="@($"promotions/builder/{link.ProgramId}")">@link.Code · @link.Description</a>
+                            <span class="ms-2">@L["BudgetUI:LinkedTier", link.Tier, link.TierDescription]</span></li>
+                    }
+                </ul>
+            }
+        </section>
+        <section class="promo-card promo-content" data-test-id="budget-history">
+            <h2>@L["BudgetUI:History"]</h2>
+            @if (Detail is not { History.Count: > 0 }) { <p class="promo-muted">@L["PromoUI:NoResults"]</p> }
+            else
+            {
+                <div class="promo-table-wrap">
+                    <table class="table table-sm">
+                        <thead><tr>
+                            <th scope="col">@L["BudgetUI:Order"]</th><th scope="col">@L["BudgetUI:OrderDate"]</th>
+                            <th scope="col">@L["BudgetUI:Customer"]</th><th scope="col">@L["Menu:PromotionPrograms"]</th>
+                            <th scope="col">@L["BudgetUI:Cost"]</th><th scope="col">@L["PromoUI:Status"]</th>
+                        </tr></thead>
+                        <tbody>
+                            @foreach (var usage in Detail.History)
+                            {
+                                <tr><td>@usage.OrderNo</td><td>@Date(usage.Date)</td><td>@usage.Customer</td>
+                                    <td>@usage.ProgramCode · @usage.ProgramDescription</td><td>@FormatBudget(usage.Cost, Draft.ApplyFor)</td>
+                                    <td>@(usage.Status == SalesOrderStatus.Cancelled ? L["BudgetUI:Refunded"].Value : Label(usage.Status))</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </section>
+    }
+</div>
+
+@code {
+    [Parameter] public Guid? Id { get; set; }
+    private PromotionBudgetDetailDto? Detail { get; set; }
+    private SavePromotionBudgetDto Draft { get; set; } = new();
+    private PromotionBudgetTargetsDto Lookups { get; set; } = new([], []);
+    private BudgetStatus Status => Detail?.Budget.Status ?? BudgetStatus.Open;
+    private bool CanManage { get; set; }
+    private bool Loaded { get; set; }
+    private bool Dirty { get; set; }
+    private bool Saved { get; set; }
+    private bool Editable => Loaded && CanManage && Status == BudgetStatus.Open;
+    private bool TypeLocked => Detail?.HasUsage == true || Detail?.UsedBy.Count > 0;
+    private IReadOnlyList<PromotionLookupDto> Targets =>
+        Draft.AllocateTo == BudgetAllocationTarget.Company ? Lookups.Companies : Lookups.Salespeople;
+
+    protected override Task OnParametersSetAsync() => RunAsync(async () =>
+    {
+        Loaded = false;
+        Detail = null;
+        Saved = false;
+        Dirty = false;
+        CanManage = await Permissions.IsGrantedAsync(AbpDemoPermissions.Promotions.BudgetsManage);
+        if (Id is null && !CanManage)
+        {
+            Error = L["BudgetUI:ReadOnly"];
+            return;
+        }
+        Lookups = await Budgets.GetTargetsAsync();
+        if (Id is { } id)
+            Load(await Budgets.GetAsync(id));
+        else
+        {
+            var today = DateOnly.FromDateTime(DateTime.Today);
+            Draft = new() { FromDate = today, ToDate = today };
+        }
+        Loaded = true;
+    });
+
+    private void Load(PromotionBudgetDetailDto detail)
+    {
+        Detail = detail;
+        var item = detail.Budget;
+        Draft = new()
+        {
+            Code = item.Code, Description = item.Description, AllocateTo = item.AllocateTo, ApplyFor = item.ApplyFor,
+            FromDate = item.FromDate, ToDate = item.ToDate, Total = item.Total, ConcurrencyStamp = detail.ConcurrencyStamp,
+            Allocations = detail.Allocations.Select(x => new SavePromotionBudgetAllocationDto { TargetId = x.TargetId, Amount = x.Amount }).ToList()
+        };
+        Dirty = false;
+    }
+
+    private void Edited()
+    {
+        Dirty = true;
+        Saved = false;
+        Error = null;
+    }
+
+    private void AddAllocation()
+    {
+        Draft.Allocations.Add(new());
+        Edited();
+    }
+
+    private void RemoveAllocation(SavePromotionBudgetAllocationDto row)
+    {
+        Draft.Allocations.Remove(row);
+        Edited();
+    }
+
+    private void ChangeTarget(SavePromotionBudgetAllocationDto row, Guid? id)
+    {
+        row.TargetId = id.GetValueOrDefault();
+        Edited();
+    }
+
+    private PromotionBudgetAllocationDto? Previous(SavePromotionBudgetAllocationDto row) =>
+        Detail is { } detail && detail.Budget.AllocateTo == Draft.AllocateTo
+            ? detail.Allocations.FirstOrDefault(x => x.TargetId == row.TargetId) : null;
+
+    private void Split()
+    {
+        if (Draft.Total < 0 || Draft.Allocations.Count == 0)
+            return;
+        var total = decimal.Round(Draft.Total, 4, MidpointRounding.ToZero);
+        var each = decimal.Round(total / Draft.Allocations.Count, 4, MidpointRounding.ToZero);
+        var remainder = (total - each * Draft.Allocations.Count) / 0.0001m;
+        var amounts = Draft.Allocations.Select((_, index) => each + (index < remainder ? 0.0001m : 0m)).ToList();
+        if (Draft.Allocations.Where((row, index) => (Previous(row)?.Used ?? 0) > amounts[index]).Any())
+        {
+            Error = L["BudgetUI:SplitBelowUsed"];
+            return;
+        }
+        for (var i = 0; i < Draft.Allocations.Count; i++)
+            Draft.Allocations[i].Amount = amounts[i];
+        Edited();
+    }
+
+    private Task SaveAsync() => !Editable ? Task.CompletedTask : RunAsync(async () =>
+    {
+        var current = Detail?.Budget.Id;
+        var detail = current is { } id ? await Budgets.UpdateAsync(id, Draft) : await Budgets.CreateAsync(Draft);
+        Load(detail);
+        Saved = true;
+        if (current is null)
+            Navigation.NavigateTo($"promotion-budgets/{detail.Budget.Id}", replace: true);
+    });
+
+    private Task CompleteAsync() => TransitionAsync("BudgetUI:ConfirmComplete", Budgets.CompleteAsync);
+    private Task ReopenAsync() => TransitionAsync("BudgetUI:ConfirmReopen", Budgets.ReopenAsync);
+
+    private async Task TransitionAsync(string confirm, Func<Guid, PromotionVersionDto, Task<PromotionBudgetDetailDto>> change)
+    {
+        if (Detail is { } detail && await ConfirmAsync(confirm))
+            await RunAsync(async () => Load(await change(detail.Budget.Id, new(detail.ConcurrencyStamp))));
+    }
+
+    private async Task DeleteAsync()
+    {
+        if (Detail is { } detail && await ConfirmAsync("BudgetUI:ConfirmDelete"))
+            await RunAsync(async () =>
+            {
+                await Budgets.DeleteAsync(detail.Budget.Id, detail.ConcurrencyStamp);
+                Navigation.NavigateTo("promotion-budgets");
+            });
+    }
+}

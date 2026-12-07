@@ -1,4 +1,4 @@
-﻿namespace AbpDemo.Blazor.Menus;
+namespace AbpDemo.Blazor.Menus;
 
 public class AbpDemoMenus
 {
@@ -9,6 +9,7 @@ public class AbpDemoMenus
     public const string PromotionPrograms = Promotions + ".Programs";
     public const string PromotionSimulator = Promotions + ".Simulator";
     public const string SalesOrders = Promotions + ".SalesOrders";
+    public const string PromotionBudgets = Promotions + ".Budgets";
     public const string PromotionApprovalSetup = Promotions + ".ApprovalSetup";
 
 }

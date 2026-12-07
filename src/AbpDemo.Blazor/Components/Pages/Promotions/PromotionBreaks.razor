@@ -2,10 +2,6 @@
 @inject IPromotionLookupAppService Lookups
 
 @if (Error is not null) { <div class="alert alert-danger" role="alert">@Error</div> }
-@{
-    var budgetOptions = Budgets.Select(budget => new PromotionLookupDto(budget.Id, budget.Code,
-        $"{budget.Name} ({Label(budget.Unit)})")).ToList();
-}
 <div>
     <div class="promo-actions promo-section-actions">
         <button type="button" class="btn btn-primary btn-sm" data-test-id="btn-add-break" disabled="@Locked" @onclick="AddBreakAsync">@L["PromoUI:AddBreak"]</button>
@@ -19,6 +15,9 @@
             var tier = Breaks[i];
             var index = i + 1;
             var open = !Collapsed.Contains(tier);
+            var budgetOptions = Budgets.Where(budget => budget.IsEligible || budget.Id == tier.PromotionBudgetId)
+                .Select(budget => new PromotionLookupDto(budget.Id, budget.Code,
+                    L["BudgetUI:Lookup", budget.Name, FormatBudget(budget.Remaining, budget.Unit)])).ToList();
             <article class="promo-break" data-test-id="break-row" @key="tier">
                 <div class="promo-break-heading">
                     <button class="btn btn-outline-secondary btn-sm" type="button" aria-expanded="@(open ? "true" : "false")"

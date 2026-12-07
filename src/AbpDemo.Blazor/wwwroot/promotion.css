@@ -270,9 +270,33 @@ button.promo-chip:not(:disabled):hover { border-color: var(--promo-accent); }
 
 .promo-import-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: .65rem; }
 .promo-import-form :is(p, .alert) { margin-bottom: 0; }
-.promo-import-errors { max-height: 45vh; overflow: auto; overflow-wrap: anywhere; }
+.promo-import-window .modal-dialog,
+.modal-dialog.promo-import-modal,
+.modal-dialog:has(.promo-import-modal) {
+    --bs-modal-width: 900px;
+    max-width: min(900px, calc(100% - 1.5rem));
+    width: calc(100% - 1.5rem);
+    margin-inline: auto;
+}
+.promo-import-window .modal-content {
+    max-height: calc(100vh - 2rem);
+    max-height: calc(100dvh - 2rem);
+}
+.promo-import-window .modal-body { min-height: 0; overflow: auto; }
+.promo-import-window :is(.modal-header, .modal-footer) { flex-shrink: 0; }
+.promo-import-errors { max-height: 45vh; overflow: auto; overflow-wrap: normal; word-break: normal; }
 .promo-import-errors :is(th, td) { vertical-align: top; }
-.promo-import-errors :is(th, td):is(:nth-child(2), :nth-child(3)) { white-space: nowrap; }
+.promo-import-errors :is(th, td):is(:nth-child(1), :nth-child(2), :nth-child(3)) { white-space: nowrap; }
+
+.promo-budget-grid :is(th, td):nth-child(n+5) { white-space: nowrap; }
+.promo-budget-grid progress { width: 5rem; vertical-align: middle; }
+.promo-budget-fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+    gap: .75rem;
+}
+.promo-budget-summary { display: flex; flex-wrap: wrap; gap: 1rem 2rem; margin: 1rem 0 0; }
+.promo-budget-summary dd { margin: 0; }
 .promo-narrative-toolbar { margin-bottom: .5rem; }
 .promo-narrative-text, .promo-calculation { white-space: pre-wrap; overflow-wrap: anywhere; }
 .promo-clipboard-field { position: fixed; inset: 0 auto auto 0; width: 1px; height: 1px; opacity: 0; pointer-events: none; }

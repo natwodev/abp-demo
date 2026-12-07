@@ -20,6 +20,9 @@ public class AbpDemoPermissionDefinitionProvider : PermissionDefinitionProvider
         })
             promotions.AddChild(action, L("Permission:" + action));
 
+        var budgets = group.AddPermission(AbpDemoPermissions.Promotions.Budgets, L("Permission:Promotions.Budgets"));
+        budgets.AddChild(AbpDemoPermissions.Promotions.BudgetsManage, L("Permission:Promotions.BudgetsManage"));
+
         var orders = group.AddPermission(AbpDemoPermissions.SalesOrders.Default, L("Permission:SalesOrders"));
         orders.AddChild(AbpDemoPermissions.SalesOrders.Create, L("Permission:" + AbpDemoPermissions.SalesOrders.Create));
         orders.AddChild(AbpDemoPermissions.SalesOrders.Cancel, L("Permission:" + AbpDemoPermissions.SalesOrders.Cancel));

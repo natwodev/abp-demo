@@ -6,6 +6,8 @@ public static class AbpDemoPermissions
 
     public static class Promotions
     {
+        public const string Budgets = "Promotions.Budgets";
+        public const string BudgetsManage = "Promotions.BudgetsManage";
         public const string Default = GroupName + ".Promotions";
         public const string Create = Default + ".Create";
         public const string Update = Default + ".Update";

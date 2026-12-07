@@ -259,6 +259,7 @@ internal static class PromotionModelConfiguration
             b.Property(x => x.UsedBudget).HasPrecision(18, 4);
             b.Property(x => x.RemainingBudget).HasPrecision(18, 4);
             b.Property(x => x.UsedBudget).IsConcurrencyToken();
+            b.Property(x => x.ConcurrencyStamp).HasDefaultValue("00000000000000000000000000000000");
         });
 
         Table<PromotionBudgetAllocation>(builder, "PromotionBudgetAllocation", b =>

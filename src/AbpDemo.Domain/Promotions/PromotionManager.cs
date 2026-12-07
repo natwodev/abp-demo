@@ -112,6 +112,11 @@ public class PromotionManager(PromotionRuleValidator validator, PromotionCatalog
         IReadOnlyList<PromotionFreeItem> gifts, IReadOnlySet<Guid> exclusions, ValidatedPromotionDraft validation, bool replace)
     {
         var id = program.Id;
+        var budgetLock = LazyServiceProvider.LazyGetRequiredService<IPromotionBudgetWriteLock>();
+        foreach (var budget in breaks.Where(x => x.PromotionBudgetId.HasValue).DistinctBy(x => x.PromotionBudgetId)
+            .OrderBy(x => x.PromotionBudgetId))
+            if (!await budgetLock.TryLockEligibleAsync(budget.PromotionBudgetId!.Value, program.PromoBy, program.FromDate))
+                throw new BusinessException(PromotionErrorCodes.PromotionBreakBudget).WithData("Idx", budget.Idx);
         program.SetRules(validation.RuleTreeJson, validation.RuleHash);
         if (replace)
         {

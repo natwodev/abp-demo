@@ -206,14 +206,15 @@ public class PromotionEngine(PromotionRuleValidator validator, PromotionRuleEval
         if (drafts.Count == 0)
             return Quote.Reject(program.BreakBy == BreakBy.A
                 ? PromotionReason.AmountBelowBreakpoint : PromotionReason.QuantityBelowBreakpoint,
-                trace: new(Actual: groups.Select(x => x.Value).DefaultIfEmpty(0).Max(), Required: breaks[^1].BreakValue));
+                trace: new(Actual: groups.Select(x => x.Value).DefaultIfEmpty(0).Max(), Required: breaks[^1].BreakValue,
+                    CountingUnits: basis.Select(x => x.Trace.CountingUomId).OfType<Guid>().Distinct().ToList()));
 
         // Validate the requested charges before reserving stock. A missing gift can reduce the final charge.
         var trial = state.Copy();
         foreach (var draft in drafts)
             if (!TryCharge(draft, draft.Gifts.Sum(x => x.Quantity * draft.GiftTimes), draft.GiftTimes,
-                trial, program, order, resources, out _))
-                return Quote.Reject(PromotionReason.BudgetExhausted);
+                trial, program, order, resources, out _, out var rejectedBudget))
+                return Quote.Reject(PromotionReason.BudgetExhausted, trace: new(Budget: rejectedBudget));
 
         var next = state.Copy();
         foreach (var draft in drafts)
@@ -238,8 +239,9 @@ public class PromotionEngine(PromotionRuleValidator validator, PromotionRuleEval
             if (draft.Discount == 0 && gifts.Count == 0)
                 continue;
             var giftTimes = gifts.Count == 0 ? 0 : draft.GiftTimes;
-            if (!TryCharge(draft, gifts.Sum(x => x.Quantity), giftTimes, next, program, order, resources, out var charge))
-                return Quote.Reject(PromotionReason.BudgetExhausted, warnings);
+            if (!TryCharge(draft, gifts.Sum(x => x.Quantity), giftTimes, next, program, order, resources,
+                    out var charge, out var rejectedBudget))
+                return Quote.Reject(PromotionReason.BudgetExhausted, warnings, new(Budget: rejectedBudget));
             awards.Add(new(draft.Break.Id, draft.Break.Description, draft.Group.LineIdx,
                 Math.Max(draft.Discount > 0 ? 1 : 0, giftTimes), draft.Discount, gifts, charge,
                 new(draft.Group.Value, draft.Group.Amount, draft.Break.BreakValue, draft.RemainingBeforeTier,
@@ -284,17 +286,19 @@ public class PromotionEngine(PromotionRuleValidator validator, PromotionRuleEval
     }
 
     private static bool TryCharge(AwardDraft draft, decimal giftQuantity, decimal times, PricingState state,
-        PromotionProgram program, EngineOrder order, EngineResources resources, out EngineCharge? charge)
+        PromotionProgram program, EngineOrder order, EngineResources resources, out EngineCharge? charge,
+        out PromotionBudgetRejection? rejection)
     {
         charge = null;
+        rejection = null;
         if (draft.Break.PromotionBudgetId is not { } id)
             return true;
         if (!resources.Budgets.TryGetValue(id, out var source))
+        {
+            rejection = new(id, null, null, null, BudgetRejectionCause.MissingBudget, 0, null);
             return false;
+        }
         var budget = source.Budget;
-        if (budget.Status != BudgetStatus.Completed || order.Date < budget.FromDate || order.Date > budget.ToDate ||
-            !PromotionRules.AcceptsBudget(program.PromoBy, budget.ApplyFor))
-            return false;
 
         var cost = budget.ApplyFor switch
         {
@@ -302,16 +306,33 @@ public class PromotionEngine(PromotionRuleValidator validator, PromotionRuleEval
             BudgetUnit.Quantity => giftQuantity,
             _ => times > 0 ? times : 1
         };
+        var available = Math.Min(budget.RemainingBudget, budget.TotalBudget - budget.UsedBudget) -
+            state.BudgetUsed.GetValueOrDefault(id);
+        var configuration = budget.Status != BudgetStatus.Completed ? BudgetRejectionCause.Open
+            : order.Date < budget.FromDate ? BudgetRejectionCause.NotStarted
+            : order.Date > budget.ToDate ? BudgetRejectionCause.Expired
+            : !PromotionRules.AcceptsBudget(program.PromoBy, budget.ApplyFor) ? BudgetRejectionCause.WrongUnit
+            : (BudgetRejectionCause?)null;
+        if (configuration is { } cause)
+        {
+            rejection = Failure(cause, available);
+            return false;
+        }
         if (cost <= 0)
             return true;
 
-        var allocation = source.Allocations.FirstOrDefault(x => budget.AllocateTo == BudgetAllocationTarget.Company
-            ? x.CompanyId == order.CompanyId
-            : order.SalesPersonId.HasValue && x.SalesPersonId == order.SalesPersonId);
-        if ((source.Allocations.Count > 0 && allocation is null) ||
-            state.BudgetUsed.GetValueOrDefault(id) + cost > Math.Min(budget.RemainingBudget, budget.TotalBudget - budget.UsedBudget) ||
-            (allocation is not null && state.AllocationUsed.GetValueOrDefault(allocation.Id) + cost >
-                allocation.AllocatedAmount - allocation.UsedAmount))
+        Guid? targetId = budget.AllocateTo == BudgetAllocationTarget.Company ? order.CompanyId : order.SalesPersonId;
+        var allocation = targetId.HasValue ? source.Allocations.FirstOrDefault(x =>
+            (budget.AllocateTo == BudgetAllocationTarget.Company ? x.CompanyId : x.SalesPersonId) == targetId) : null;
+        var allocationAvailable = allocation is null ? available :
+            allocation.AllocatedAmount - allocation.UsedAmount - state.AllocationUsed.GetValueOrDefault(allocation.Id);
+        if (source.Allocations.Count > 0 && allocation is null)
+            rejection = Failure(BudgetRejectionCause.MissingAllocation, 0, allocated: true);
+        else if (allocationAvailable < cost && allocationAvailable <= available && allocation is not null)
+            rejection = Failure(BudgetRejectionCause.Insufficient, allocationAvailable, allocated: true);
+        else if (available < cost)
+            rejection = Failure(BudgetRejectionCause.Insufficient, available);
+        if (rejection is not null)
             return false;
 
         state.BudgetUsed[id] = state.BudgetUsed.GetValueOrDefault(id) + cost;
@@ -319,6 +340,11 @@ public class PromotionEngine(PromotionRuleValidator validator, PromotionRuleEval
             state.AllocationUsed[allocation.Id] = state.AllocationUsed.GetValueOrDefault(allocation.Id) + cost;
         charge = new(id, allocation?.Id, cost);
         return true;
+
+        PromotionBudgetRejection Failure(BudgetRejectionCause why, decimal balance, bool allocated = false) =>
+            new(id, budget.Code, budget.Description, budget.ApplyFor, why, Math.Max(0, balance), cost,
+                allocated ? budget.AllocateTo : null,
+                allocated ? budget.AllocateTo == BudgetAllocationTarget.Company ? order.CompanyId : order.SalesPersonId : null);
     }
 
     private static bool TryReserveGift(PromotionFreeItem gift, EngineProduct product, decimal quantity, Guid companyId,

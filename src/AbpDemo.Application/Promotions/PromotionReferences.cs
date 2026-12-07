@@ -14,6 +14,7 @@ internal sealed record PromotionReference(Guid? Id, string Code, string Name);
 internal sealed class PromotionReferences : IPromotionReferenceNames
 {
     private readonly Dictionary<string, ReferenceKind> groups = new();
+    public IEnumerable<EngineProduct> Products { get; set; } = [];
 
     public void Set(string kind, IEnumerable<PromotionReference> rows) => groups[kind] = new(rows);
     public IEnumerable<PromotionReference> Rows(string kind) =>
@@ -42,9 +43,12 @@ public class PromotionReferenceLoader(IPromotionLookupAppService lookups, IAbpLa
         var refs = new PromotionReferences();
         refs.Set("PRODUCT", await Read<Product>(x => new(x.Id, x.Code, x.Name)));
         refs.Set("UOM", await Read<UnitOfMeasure>(x => new(x.Id, x.Code, x.Name)));
+        refs.Set("COMPANY", await Read<Company>(x => new(x.Id, x.Code, x.Name)));
+        refs.Set("SALESPERSON", await Read<SalesPerson>(x => new(x.Id, x.Code, x.Name)));
         if (!includeRules)
             return refs;
 
+        refs.Products = (await services.LazyGetRequiredService<PromotionCatalog>().GetProductsAsync()).Values;
         foreach (var dimension in PromotionRules.Dimensions.Where(x => x.Code != "PRODUCT"))
         {
             var rows = await lookups.GetDimensionValuesAsync(dimension.Code);

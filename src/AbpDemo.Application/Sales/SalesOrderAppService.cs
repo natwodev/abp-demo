@@ -179,7 +179,7 @@ public class SalesOrderAppService(PromotionCatalog catalog, PromotionEngine engi
             var budget = await Repository<PromotionBudget>().GetAsync(group.Key);
             var change = sign * group.Sum(x => x.Cost);
             budget.UsedBudget += change;
-            budget.RemainingBudget -= change;
+            budget.RemainingBudget = budget.TotalBudget - budget.UsedBudget;
             await Repository<PromotionBudget>().UpdateAsync(budget);
         }
         foreach (var group in movements.Charges.Where(x => x.AllocationId.HasValue).GroupBy(x => x.AllocationId!.Value).OrderBy(x => x.Key))
@@ -313,13 +313,13 @@ public class SalesOrderAppService(PromotionCatalog catalog, PromotionEngine engi
     private async Task<EngineResult> ExplainAsync(EngineResult result, EngineResources resources)
     {
         var explanation = LazyServiceProvider.LazyGetRequiredService<PromotionExplanation>();
-        var refs = result.Applied.Count > 0
+        var refs = result.Applied.Count > 0 || result.Rejected.Any(x => x.Trace?.Budget?.AllocateTo is not null || x.Trace?.CountingUnits?.Count > 0)
             ? await LazyServiceProvider.LazyGetRequiredService<PromotionReferenceLoader>().LoadAsync(includeRules: false)
             : new PromotionReferences();
         return result with
         {
             Applied = result.Applied.Select(x => x with { Explanation = explanation.DescribeApplied(x, refs, resources.Budgets) }).ToList(),
-            Rejected = result.Rejected.Select(x => x with { Explanation = explanation.DescribeRejected(x) }).ToList()
+            Rejected = result.Rejected.Select(x => x with { Explanation = explanation.DescribeRejected(x, refs) }).ToList()
         };
     }
 
@@ -363,7 +363,7 @@ public class SalesOrderAppService(PromotionCatalog catalog, PromotionEngine engi
         new(x.Id, x.OrderNo, x.OrderDate, x.CustomerId, name, x.SubTotal, x.DiscountTotal, x.NetTotal, x.Status);
 
     private sealed record CalculationContext(Customer Customer, EngineOrder Order, IReadOnlyList<EngineOffer> Offers, EngineResources Resources);
-    private sealed record StockMovement(Guid StockId, decimal BaseQuantity);
-    private sealed record ResourceMovements(IReadOnlyList<EngineCharge> Charges, IReadOnlyList<StockMovement> Stock);
-    private sealed record OrderLog(ResourceMovements Movements, EngineResult Result);
+    internal sealed record StockMovement(Guid StockId, decimal BaseQuantity);
+    internal sealed record ResourceMovements(IReadOnlyList<EngineCharge> Charges, IReadOnlyList<StockMovement> Stock);
+    internal sealed record OrderLog(ResourceMovements Movements, EngineResult Result);
 }

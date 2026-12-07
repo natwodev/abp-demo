@@ -2,6 +2,8 @@ using System;
 using System.Threading.Tasks;
 using AbpDemo.Permissions;
 using AbpDemo.Promotions;
+using AbpDemo.Settings;
+using Volo.Abp.SettingManagement;
 using Microsoft.AspNetCore.Identity;
 using Volo.Abp.Data;
 using Volo.Abp.DependencyInjection;
@@ -16,7 +18,7 @@ using IdentityUser = Volo.Abp.Identity.IdentityUser;
 namespace AbpDemo.Data;
 
 public class PromotionApprovalSeedContributor(IdentityRoleManager roles, IdentityUserManager users,
-    IPermissionManager permissions, IRepository<PromotionApprovalLevel, Guid> levels, IGuidGenerator ids)
+    IPermissionManager permissions, IRepository<PromotionApprovalLevel, Guid> levels, IGuidGenerator ids, ISettingManager settings)
     : IDataSeedContributor, ITransientDependency
 {
     [UnitOfWork(true)]
@@ -29,6 +31,12 @@ public class PromotionApprovalSeedContributor(IdentityRoleManager roles, Identit
         var firstInstall = await roles.FindByNameAsync(managerRole) is null && await roles.FindByNameAsync(directorRole) is null;
         await SeedRoleAsync(managerRole, "truongphong");
         await SeedRoleAsync(directorRole, "giamdoc");
+        if (await settings.GetOrNullGlobalAsync(AbpDemoSettingDefinitionProvider.BudgetPermissionSeed, false) != "1")
+        {
+            foreach (var role in new[] { managerRole, directorRole })
+                await permissions.SetForRoleAsync(role, AbpDemoPermissions.Promotions.Budgets, true);
+            await settings.SetGlobalAsync(AbpDemoSettingDefinitionProvider.BudgetPermissionSeed, "1");
+        }
         if (!firstInstall)
             return;
 

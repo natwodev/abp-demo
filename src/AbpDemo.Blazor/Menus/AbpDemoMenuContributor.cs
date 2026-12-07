@@ -41,7 +41,9 @@ public class AbpDemoMenuContributor : IMenuContributor
             .AddItem(new ApplicationMenuItem(AbpDemoMenus.SalesOrders, l["Menu:SalesOrders"],
                 "/sales-orders", order: 3).RequirePermissions(AbpDemoPermissions.SalesOrders.Default))
             .AddItem(new ApplicationMenuItem(AbpDemoMenus.PromotionApprovalSetup, l["Menu:PromotionApprovalSetup"],
-                "/promotion-approval-setup", order: 4).RequirePermissions(AbpDemoPermissions.Promotions.Default, AbpDemoPermissions.Promotions.ApprovalSetup)));
+                "/promotion-approval-setup", order: 4).RequirePermissions(AbpDemoPermissions.Promotions.Default, AbpDemoPermissions.Promotions.ApprovalSetup))
+            .AddItem(new ApplicationMenuItem(AbpDemoMenus.PromotionBudgets, l["Menu:PromotionBudgets"],
+                "/promotion-budgets", order: 5).RequirePermissions(AbpDemoPermissions.Promotions.Budgets)));
 
         //Administration
         var administration = context.Menu.GetAdministration();

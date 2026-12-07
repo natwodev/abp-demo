@@ -7,6 +7,8 @@ using System.Text.Json;
 using System.Threading.Tasks;
 using AbpDemo.Catalog;
 using AbpDemo.Promotions;
+using AbpDemo.Settings;
+using Volo.Abp.SettingManagement;
 using Microsoft.Extensions.DependencyInjection;
 using Volo.Abp.Data;
 using Volo.Abp.DependencyInjection;
@@ -197,13 +199,28 @@ public class PromotionDataSeedContributor(IServiceProvider services, IUnitOfWork
 
     private async Task SeedBudgetsAsync()
     {
-        foreach (var (code, name, unit, total, target) in new (string, string, BudgetUnit, decimal, BudgetAllocationTarget)[]
+        var settings = services.GetRequiredService<ISettingManager>();
+        const string marker = AbpDemoSettingDefinitionProvider.SampleBudgetSeed;
+        if (await settings.GetOrNullGlobalAsync(marker, false) == "1")
+            return;
+
+        var samples = new (string Code, string Name, BudgetUnit Unit, decimal Total, BudgetAllocationTarget Target)[]
         {
             ("NS-TIEN", "Ngân sách giảm tiền Tết", BudgetUnit.Amount, 90_000_000, BudgetAllocationTarget.Company),
             ("NS-QUA", "Ngân sách hàng tặng", BudgetUnit.Quantity, 3_000, BudgetAllocationTarget.Company),
             ("NS-SUAT", "Ngân sách suất ưu đãi", BudgetUnit.Portion, 900, BudgetAllocationTarget.Company),
             ("NS-NV", "Ngân sách theo nhân viên", BudgetUnit.Amount, 60_000_000, BudgetAllocationTarget.Salesperson)
-        })
+        };
+
+        // Existing installations already seeded these fixtures. Their allocations may now be edited or removed.
+        var sampleIds = samples.Select(x => Id<PromotionBudget>(x.Code)).ToArray();
+        if (await Repo<PromotionBudget>().AnyAsync(x => sampleIds.Contains(x.Id)))
+        {
+            await settings.SetGlobalAsync(marker, "1");
+            return;
+        }
+
+        foreach (var (code, name, unit, total, target) in samples)
         {
             var budgetId = Id<PromotionBudget>(code);
             await Insert(new PromotionBudget(budgetId)
@@ -222,6 +239,7 @@ public class PromotionDataSeedContributor(IServiceProvider services, IUnitOfWork
                     SalesPersonId = company ? null : Id<SalesPerson>("NV" + idx.ToString("D2"))
                 });
         }
+        await settings.SetGlobalAsync(marker, "1");
     }
 
     private async Task SeedProgramsAsync()

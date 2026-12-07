@@ -2,8 +2,9 @@
 @using Volo.Abp.Content
 @inherits PromotionUiComponent
 @inject IPromotionExcelAppService Excel
+@inject IPromotionBudgetExcelAppService BudgetExcel
 
-<Modal Visible="true" Closing="OnClosingAsync">
+<Modal Visible="true" Closing="OnClosingAsync" Class="promo-import-window">
     <ModalContent Centered Size="ModalSize.Large" Class="promo-import-modal">
         <ModalHeader>
             <ModalTitle>@L["PromoUI:ImportExcel"]</ModalTitle>
@@ -11,27 +12,30 @@
         </ModalHeader>
         <ModalBody>
             <div class="promo-import-form">
-                <p class="text-body-secondary">@L["Excel:Instruction:Limits"]</p>
+                <p class="text-body-secondary">@L[ForBudgets ? "Excel:BudgetLimits" : "Excel:Instruction:Limits"]</p>
                 <label>@L["PromoUI:ExcelFile"]
-                    <InputFile class="form-control mt-1" accept=".xlsx" data-test-id="import-file" disabled="@Busy" OnChange="SelectFile" />
+                    <InputFile class="form-control mt-1" accept=".xlsx" data-test-id="@(ForBudgets ? "budget-import-file" : "import-file")" disabled="@Busy" OnChange="SelectFile" />
                 </label>
-                <label class="promo-check">
-                    <input class="form-check-input" type="checkbox" data-test-id="import-overwrite"
-                           disabled="@Busy" @bind="OverwriteOpen" @bind:after="ClearCheck" />
-                    @L["PromoUI:ImportOverwrite"]
-                </label>
+                @if (!ForBudgets)
+                {
+                    <label class="promo-check">
+                        <input class="form-check-input" type="checkbox" data-test-id="import-overwrite"
+                               disabled="@Busy" @bind="OverwriteOpen" @bind:after="ClearCheck" />
+                        @L["PromoUI:ImportOverwrite"]
+                    </label>
+                }
                 @if (Busy) { <p class="text-body-secondary" role="status">@L["PromoUI:ImportProcessing"]</p> }
                 @if (Error is not null) { <div class="alert alert-danger" role="alert">@Error</div> }
                 @if (Result is { } result)
                 {
                     <div class="alert @(result.IsValid ? "alert-success" : "alert-warning")" role="status" data-test-id="import-summary">
                         @(ImportSucceeded
-                            ? L["PromoUI:ImportFinished", result.ImportedCount]
-                            : L["PromoUI:ImportChecked", result.ProgramCount, result.ErrorCount])
+                            ? L[ForBudgets ? "BudgetUI:ImportFinished" : "PromoUI:ImportFinished", result.ImportedCount]
+                            : L[ForBudgets ? "BudgetUI:ImportChecked" : "PromoUI:ImportChecked", result.ProgramCount, result.ErrorCount])
                     </div>
                     @if (result.Errors.Count > 0)
                     {
-                        <div class="promo-table-wrap promo-import-errors" data-test-id="import-errors">
+                        <div class="promo-table-wrap promo-import-errors" data-test-id="@(ForBudgets ? "budget-import-errors" : "import-errors")">
                             @if (result.ErrorCount > 100) { <p>@L["PromoUI:ImportErrorLimit", result.ErrorCount]</p> }
                             <table class="table table-sm">
                                 <thead><tr>
@@ -56,9 +60,9 @@
         </ModalBody>
         <ModalFooter>
             <button class="btn btn-outline-secondary btn-sm" type="button" disabled="@Busy" @onclick="CloseAsync">@L["PromoUI:Close"]</button>
-            <button class="btn btn-outline-primary btn-sm" type="button" data-test-id="import-check"
+            <button class="btn btn-outline-primary btn-sm" type="button" data-test-id="@(ForBudgets ? "budget-import-check" : "import-check")"
                     disabled="@(Busy || File is null || ImportSucceeded)" @onclick="() => ProcessAsync(false)">@L["PromoUI:ImportCheck"]</button>
-            <button class="btn btn-primary btn-sm" type="button" data-test-id="import-run"
+            <button class="btn btn-primary btn-sm" type="button" data-test-id="@(ForBudgets ? "budget-import-run" : "import-run")"
                     disabled="@(Busy || !Validated)" @onclick="() => ProcessAsync(true)">@L["PromoUI:ImportRun"]</button>
         </ModalFooter>
     </ModalContent>
@@ -66,6 +70,7 @@
 
 @code {
     private const long MaxFileBytes = 5 * 1024 * 1024;
+    [Parameter] public bool ForBudgets { get; set; }
     [Parameter] public EventCallback Closed { get; set; }
     [Parameter] public EventCallback Imported { get; set; }
     private IBrowserFile? File { get; set; }
@@ -103,7 +108,9 @@
 
         using var content = new RemoteStreamContent(file.OpenReadStream(MaxFileBytes), file.Name, file.ContentType, file.Size);
         var input = new PromotionExcelInput(content, OverwriteOpen);
-        Result = commit ? await Excel.ImportAsync(input) : await Excel.CheckImportAsync(input);
+        Result = ForBudgets
+            ? (commit ? await BudgetExcel.ImportAsync(input) : await BudgetExcel.CheckImportAsync(input))
+            : (commit ? await Excel.ImportAsync(input) : await Excel.CheckImportAsync(input));
         Validated = !commit && Result.IsValid;
         ImportSucceeded = commit && Result.IsValid;
         if (ImportSucceeded)

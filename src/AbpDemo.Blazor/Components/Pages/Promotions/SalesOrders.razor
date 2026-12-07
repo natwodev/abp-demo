@@ -1,168 +1,93 @@
 @page "/sales-orders"
-@page "/sales-orders/{Id:guid}"
 @attribute [Authorize(AbpDemoPermissions.SalesOrders.Default)]
 @inherits PromotionUiComponent
 @inject ISalesOrderAppService Orders
 
 <PageTitle>@L["Menu:SalesOrders"]</PageTitle>
-<div class="promo-page">
+<div class="promo-page so-page">
     <header class="promo-header">
-        <h1>@L["Menu:SalesOrders"]@if (Detail is { } order) { <span class="promo-document-code">@($" · {order.Header.OrderNo}")</span> }</h1>
-        @if (Id.HasValue) { <a class="btn btn-outline-secondary btn-sm" href="sales-orders">@L["PromoUI:Back"]</a> }
+        <h1>@L["Menu:SalesOrders"]</h1>
+        <AuthorizeView Policy="@AbpDemoPermissions.SalesOrders.Create">
+            <a class="btn btn-primary" href="sales-orders/new" data-test-id="so-new">@L["SO:New"]</a>
+        </AuthorizeView>
     </header>
     @if (Error is not null) { <Alert Color="Color.Danger" Visible>@Error</Alert> }
-    @if (Id is null)
-    {
-        <section class="promo-card promo-content">
-            <form class="promo-filters" @onsubmit="() => LoadAsync(0)" @onsubmit:preventDefault>
-                <label>@L["PromoUI:Search"] <input type="search" class="form-control form-control-sm" @bind="Search" @bind:event="oninput" /></label>
-                <label>@L["PromoUI:Status"]
-                    <select class="form-select form-select-sm" @bind="Status" @bind:after="FilterAsync">
-                        <option value="">@L["PromoUI:All"]</option>
-                        @foreach (var option in Enum.GetValues<SalesOrderStatus>()) { <option value="@option">@Label(option)</option> }
-                    </select>
-                </label>
-                <button type="submit" class="btn btn-primary btn-sm" disabled="@Busy">@L["PromoUI:Search"]</button>
-            </form>
-            <Table Narrow Hoverable>
-                <TableHeader><TableRow>
-                    <TableHeaderCell>@L["PromoUI:OrderNo"]</TableHeaderCell><TableHeaderCell>@L["PromoUI:OrderDate"]</TableHeaderCell>
-                    <TableHeaderCell>@L["PromoUI:Customer"]</TableHeaderCell><TableHeaderCell>@L["PromoUI:Subtotal"]</TableHeaderCell>
-                    <TableHeaderCell>@L["PromoUI:Discount"]</TableHeaderCell><TableHeaderCell>@L["PromoUI:NetTotal"]</TableHeaderCell>
-                    <TableHeaderCell>@L["PromoUI:Status"]</TableHeaderCell>
-                </TableRow></TableHeader>
-                <TableBody>
+    <section class="promo-card promo-content">
+        <form class="promo-filters" @onsubmit="FilterAsync" @onsubmit:preventDefault>
+            <label>@L["SO:Search"]
+                <input type="search" class="form-control form-control-sm" @bind="Search" @bind:event="oninput"
+                       data-test-id="so-search" />
+            </label>
+            <label>@L["PromoUI:Status"]
+                <select class="form-select form-select-sm" @bind="Status" @bind:after="FilterAsync"
+                        data-test-id="so-filter-status" disabled="@Busy">
+                    <option value="">@L["PromoUI:All"]</option>
+                    @foreach (var option in new[] { SalesOrderStatus.Draft, SalesOrderStatus.Confirmed, SalesOrderStatus.Cancelled })
+                    {
+                        <option value="@option">@Label(option)</option>
+                    }
+                </select>
+            </label>
+            <label>@L["SO:FromDate"] <input type="date" class="form-control form-control-sm" @bind="FromDate" /></label>
+            <label>@L["SO:ToDate"] <input type="date" class="form-control form-control-sm" @bind="ToDate" /></label>
+            <button type="submit" class="btn btn-outline-primary btn-sm" disabled="@Busy">@L["PromoUI:Search"]</button>
+        </form>
+        <div class="so-table-wrap">
+            <table class="table table-hover so-list">
+                <thead>
+                    <tr>
+                        <th scope="col">@L["PromoUI:OrderNo"]</th><th scope="col">@L["PromoUI:OrderDate"]</th>
+                        <th scope="col">@L["PromoUI:Customer"]</th><th scope="col">@L["SO:Channel"]</th>
+                        <th scope="col" class="so-number">@L["PromoUI:Subtotal"]</th>
+                        <th scope="col" class="so-number">@L["PromoUI:Discount"]</th>
+                        <th scope="col" class="so-number">@L["PromoUI:NetTotal"]</th>
+                        <th scope="col">@L["PromoUI:Status"]</th>
+                    </tr>
+                </thead>
+                <tbody>
                     @foreach (var item in Items)
                     {
-                        <TableRow @key="item.Id">
-                            <TableRowCell><a href="@($"sales-orders/{item.Id}")">@item.OrderNo</a></TableRowCell>
-                            <TableRowCell>@Date(item.OrderDate)</TableRowCell><TableRowCell>@item.CustomerName</TableRowCell>
-                            <TableRowCell>@Money(item.SubTotal)</TableRowCell><TableRowCell>@Money(item.DiscountTotal)</TableRowCell>
-                            <TableRowCell>@Money(item.NetTotal)</TableRowCell>
-                            <TableRowCell><span class="promo-status promo-status-@item.Status">@Label(item.Status)</span></TableRowCell>
-                        </TableRow>
+                        <tr @key="item.Id">
+                            <td><a href="@($"sales-orders/{item.Id}")">@item.OrderNo</a></td>
+                            <td>@Date(item.OrderDate)</td><td>@item.CustomerName</td><td>@(item.Channel ?? "—")</td>
+                            <td class="so-number">@Money(item.SubTotal)</td><td class="so-number">@Money(item.DiscountTotal)</td>
+                            <td class="so-number"><strong>@Money(item.NetTotal)</strong></td>
+                            <td><span data-test-id="so-status" class="promo-status promo-status-@item.Status">@Label(item.Status)</span></td>
+                        </tr>
                     }
-                    @if (Items.Count == 0 && !Busy) { <tr><td colspan="7">@L["PromoUI:NoResults"]</td></tr> }
-                </TableBody>
-            </Table>
-            <PromoPager Skip="Skip" Size="PageSize" Total="Total" Disabled="Busy" Go="LoadAsync" />
-        </section>
-    }
-    else if (Detail is { } detail)
-    {
-        var benefits = detail.Discounts.Where(entry => entry.DiscountAmount > 0 || entry.FreeProductId.HasValue).ToList();
-        <section class="promo-card promo-content">
-            <div class="promo-toolbar">
-                <div>
-                    <h2>@detail.Header.CustomerName</h2>
-                    <span>@Date(detail.Header.OrderDate) @detail.OrderTime</span>
-                    <span class="promo-status promo-status-@detail.Header.Status">@Label(detail.Header.Status)</span>
-                    @if (!string.IsNullOrWhiteSpace(detail.Note)) { <p>@detail.Note</p> }
-                </div>
-                @if (detail.Header.Status == SalesOrderStatus.Confirmed)
-                {
-                    <AuthorizeView Policy="@AbpDemoPermissions.SalesOrders.Cancel">
-                        <button type="button" class="btn btn-outline-danger btn-sm" disabled="@Busy" @onclick="CancelAsync">@L["PromoUI:CancelOrder"]</button>
-                    </AuthorizeView>
-                }
-            </div>
-            <PromoTotals Subtotal="detail.Header.SubTotal" Discount="detail.Header.DiscountTotal" Net="detail.Header.NetTotal" />
-        </section>
-        <PromoSection Title="@L["PromoUI:OrderLines"]">
-            <PromoOrderLines Lines="detail.Lines" />
-        </PromoSection>
-        <PromoSection Title="@L["PromoUI:DiscountDetails"]">
-            <Table Narrow>
-                <TableHeader><TableRow>
-                    <TableHeaderCell>@L["PromoUI:Tier"]</TableHeaderCell><TableHeaderCell>@L["PromoUI:Line"]</TableHeaderCell>
-                    <TableHeaderCell>@L["PromoUI:Discount"]</TableHeaderCell><TableHeaderCell>@L["PromoUI:FreeItems"]</TableHeaderCell>
-                    <TableHeaderCell>@L["PromoUI:BudgetCost"]</TableHeaderCell>
-                </TableRow></TableHeader>
-                <TableBody>
-                    @foreach (var entry in benefits)
-                    {
-                        var line = detail.Lines.FirstOrDefault(x => entry.SalesOrderLineId.HasValue && x.Id == entry.SalesOrderLineId);
-                        <TableRow @key="entry.Id">
-                            <TableRowCell>@entry.Description</TableRowCell><TableRowCell>@line?.Idx</TableRowCell>
-                            <TableRowCell>@Money(entry.DiscountAmount)</TableRowCell>
-                            <TableRowCell>@(entry.FreeQuantity is { } quantity ? $"{Number(quantity)} {line?.UomName ?? line?.UomCode} · {line?.ProductName}" : "—")</TableRowCell>
-                            <TableRowCell>@Number(entry.BudgetCost)</TableRowCell>
-                        </TableRow>
-                    }
-                    @if (benefits.Count == 0) { <tr><td colspan="5">@L["PromoUI:NoResults"]</td></tr> }
-                </TableBody>
-            </Table>
-        </PromoSection>
-        @if (detail.Applied.Count > 0)
-        {
-            <PromoSection Title="@L["PromoUI:Applied", detail.Applied.Count]">
-                @foreach (var item in detail.Applied)
-                {
-                    <article class="promo-result-item" @key="item.ProgramId">
-                        <h3>@item.Code · @item.Description</h3>
-                        <p class="promo-calculation" data-test-id="calc-explain">@item.Explanation</p>
-                    </article>
-                }
-            </PromoSection>
-        }
-        @if (detail.Rejected.Count > 0)
-        {
-            <PromoSection Title="@L["PromoUI:Rejected", detail.Rejected.Count]">
-                @foreach (var item in detail.Rejected)
-                {
-                    <article class="promo-result-item" @key="item.ProgramId">
-                        <h3>@item.Code · @item.Description</h3>
-                        <p class="promo-calculation" data-test-id="reject-reason-text">@item.Explanation</p>
-                    </article>
-                }
-            </PromoSection>
-        }
-        <PromoSection Title="@L["PromoUI:Logs"]">
-            @foreach (var entry in detail.Logs)
-            {
-                <details class="promo-log" @key="entry.Id">
-                    <summary>@Stamp(entry.CreationTime) · @Label(entry.ChangeType) · @L["PromoUI:LogDelta", Money(entry.DiscountDelta), Number(entry.FreeItemDelta)]</summary>
-                    <pre class="promo-json">@entry.RawJson</pre>
-                </details>
-            }
-            @if (detail.Logs.Count == 0) { <p class="promo-empty">@L["PromoUI:NoResults"]</p> }
-        </PromoSection>
-    }
-    else if (Busy)
-    {
-        <p role="status">@L["PromoUI:Loading"]</p>
-    }
+                    @if (Items.Count == 0) { <tr><td colspan="8">@L[Busy ? "PromoUI:Loading" : "PromoUI:NoResults"]</td></tr> }
+                </tbody>
+            </table>
+        </div>
+        <PromoPager Skip="Skip" Size="PageSize" Total="Total" Disabled="Busy" Go="LoadAsync" />
+    </section>
 </div>
 
 @code {
     private const int PageSize = 20;
-    [Parameter] public Guid? Id { get; set; }
-
-    private SalesOrderDetailDto? Detail { get; set; }
     private string? Search { get; set; }
+    private DateOnly? FromDate { get; set; }
+    private DateOnly? ToDate { get; set; }
     private SalesOrderStatus? Status { get; set; }
     private int Skip { get; set; }
     private long Total { get; set; }
     private IReadOnlyList<SalesOrderListItemDto> Items { get; set; } = [];
 
-    protected override Task OnParametersSetAsync() => Id is { } id ? RunAsync(async () =>
-    {
-        Detail = null;
-        Detail = await Orders.GetAsync(id);
-    }) : LoadAsync(0);
-
+    protected override Task OnInitializedAsync() => LoadAsync(0);
     private Task FilterAsync() => LoadAsync(0);
     private Task LoadAsync(int skip) => RunAsync(async () =>
     {
-        var page = await Orders.GetListAsync(new() { Search = Search, Status = Status, SkipCount = skip, MaxResultCount = PageSize });
+        if (FromDate is { } from && ToDate is { } to && from > to)
+        {
+            Error = L["SO:DateRangeInvalid"];
+            return;
+        }
+        var page = await Orders.GetListAsync(new()
+        {
+            Search = Search, Status = Status, FromDate = FromDate, ToDate = ToDate, SkipCount = skip, MaxResultCount = PageSize
+        });
         Items = page.Items;
         Total = page.TotalCount;
         Skip = skip;
     });
-
-    private async Task CancelAsync()
-    {
-        if (Detail is { } detail && await ConfirmAsync("PromoUI:ConfirmCancelOrder"))
-            await RunAsync(async () => Detail = await Orders.CancelAsync(detail.Header.Id));
-    }
 }

@@ -1,0 +1,65 @@
+.so-page .promo-status-Draft { background: #fcebc2; color: #684600; }
+.so-order-lines { container: sales-lines / inline-size; }
+.so-readonly-lines { max-width: 100%; overflow-x: auto; }
+.so-order-history summary { cursor: pointer; overflow-wrap: anywhere; }
+.so-title, .so-gift-banner { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem; }
+.so-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: .85rem; align-items: start; }
+.so-editor { display: grid; min-width: 0; gap: .85rem; }
+.so-editor > *, .so-advisory { min-width: 0; }
+.so-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .65rem .8rem; margin-top: .7rem; }
+.so-field > span { display: block; font-size: .84rem; font-weight: 550; margin-bottom: .25rem; }
+.so-customer-facts { border-top: 1px solid var(--promo-border); padding-top: .75rem; }
+.so-facts { margin-bottom: 0; overflow-wrap: anywhere; }
+.so-facts dt { font-size: .78rem; color: var(--promo-muted); }
+.so-facts dd { font-size: .9rem; margin: .15rem 0 0; white-space: pre-wrap; }
+.so-note { grid-column: 1 / -1; }
+.so-line-grid {
+    display: grid;
+    grid-template-columns: minmax(9rem, 2fr) minmax(6rem, 1.12fr) minmax(4rem, .75fr) minmax(5rem, 1fr)
+        minmax(4.5rem, 1fr) minmax(3.6rem, .8fr) auto;
+    gap: .45rem;
+    align-items: center;
+}
+.so-line-grid > * { min-width: 0; }
+.so-line { border-top: 1px solid var(--promo-border); padding: .5rem 0; }
+.so-line:last-child { padding-bottom: 0; }
+.so-line-headers { color: var(--promo-muted); font-size: .78rem; font-weight: 650; margin: .5rem 0 .25rem; }
+.so-line-amount, .so-line-stock { font-size: .83rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.so-line-amount { font-weight: 650; }
+.so-advisory h2 { margin-bottom: .55rem; }
+.so-advisory > section, .so-advisory > details { border-top: 1px solid var(--promo-border); padding-top: .7rem; margin-top: .7rem; }
+.so-advisory summary { cursor: pointer; }
+.so-program { padding: .5rem .65rem; background: var(--promo-surface); border-radius: .35rem; margin-top: .4rem; overflow-wrap: anywhere; }
+.so-program .promo-calculation { font-size: .81rem; }
+.so-gift-banner { padding: .55rem .65rem; background: #e9f3ff; color: #1c4977; border-radius: .4rem; font-size: .84rem; }
+.so-warning { font-size: .8rem; }
+.so-gift-options { margin-bottom: .75rem; }
+.so-gift-options legend { font-size: 1rem; font-weight: 650; margin: 0; }
+.so-gift-options p { font-size: .86rem; margin: 0 0 .4rem; }
+.so-gift-options label { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: .55rem; padding: .4rem 0; }
+.so-gift-options input { margin: 0; }
+.so-gift-options small { text-align: end; }
+.so-gift-dialog .btn { white-space: nowrap; }
+@media (min-width: 1250px) {
+    .so-layout { grid-template-columns: minmax(0, 1fr) minmax(16rem, 26%); }
+}
+@media (max-width: 720px) {
+    .so-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 440px) {
+    .so-fields { grid-template-columns: minmax(0, 1fr); }
+    .so-gift-options label { grid-template-columns: auto minmax(0, 1fr); }
+    .so-gift-options small { grid-column: 2; text-align: start; }
+}
+@media (min-width: 1250px) and (max-width: 1450px) {
+    .so-line-grid {
+        grid-template-columns: minmax(7rem, 1.8fr) minmax(5rem, 1fr) minmax(3.6rem, .7fr) minmax(4.4rem, .85fr)
+            minmax(4.15rem, .85fr) minmax(3.15rem, .65fr) auto;
+    }
+}
+@container sales-lines (max-width: 36rem) {
+    .so-line-headers { display: none; }
+    .so-line-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .so-line-product { grid-column: span 2; }
+    .so-line-stock, .so-line-amount { text-align: end; }
+}

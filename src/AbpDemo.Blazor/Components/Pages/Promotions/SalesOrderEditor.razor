@@ -1,0 +1,298 @@
+@page "/sales-orders/new"
+@page "/sales-orders/{Id:guid}"
+@attribute [Authorize(AbpDemoPermissions.SalesOrders.Default)]
+@inherits PromotionUiComponent
+@implements IDisposable
+
+<PageTitle>@L["Menu:SalesOrders"]</PageTitle>
+<div class="promo-page so-page">
+    <header class="promo-header">
+        <div class="so-title">
+            <a href="sales-orders" class="btn btn-outline-secondary btn-sm">@L["PromoUI:Back"]</a>
+            <h1>@(Detail?.Header.OrderNo ?? L["SO:NewTitle"].Value)</h1>
+            @if (Ready)
+            {
+                <span data-test-id="so-status" class="promo-status promo-status-@Status">@Label(Status)</span>
+            }
+        </div>
+        @if (Ready)
+        {
+            <div class="promo-actions">
+                @if (Detail is not null && CanCreate)
+                {
+                    <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@Busy" data-test-id="so-duplicate"
+                            @onclick="DuplicateAsync">@L["SO:Duplicate"]</button>
+                }
+                @if (Detail is not null && Status != SalesOrderStatus.Cancelled && CanCancel)
+                {
+                    <button type="button" class="btn btn-outline-danger btn-sm" disabled="@Busy" data-test-id="so-cancel"
+                            @onclick="CancelOrderAsync">@L["SO:Cancel"]</button>
+                }
+                @if (Detail is not null && IsDraft && CanCreate)
+                {
+                    <button type="button" class="btn btn-outline-danger btn-sm" disabled="@Busy" data-test-id="so-delete"
+                            @onclick="DeleteAsync">@L["SO:Delete"]</button>
+                }
+                @if (IsDraft && CanCreate)
+                {
+                    <button type="button" class="btn btn-outline-primary btn-sm" disabled="@(Busy || !Valid)" data-test-id="so-save"
+                            @onclick="SaveAsync">@L["SO:Save"]</button>
+                }
+                @if (IsDraft && CanConfirm)
+                {
+                    <button type="button" class="btn btn-primary btn-sm" disabled="@(Busy || Calculating || Preview is null)"
+                            data-test-id="so-confirm" @onclick="ConfirmOrderAsync">@L["SO:Confirm"]</button>
+                }
+            </div>
+        }
+    </header>
+
+    @if (Error is not null) { <Alert Color="Color.Danger" Visible>@Error</Alert> }
+    @if (Notice is not null) { <Alert Color="Color.Warning" Visible>@Notice</Alert> }
+    @if (Busy && !Ready) { <p role="status">@L["PromoUI:Loading"]</p> }
+
+    @if (Ready)
+    {
+        <div class="so-layout">
+            <div class="so-editor">
+                <section class="promo-card promo-content">
+                    <h2>@L["SO:OrderHeader"]</h2>
+                    @if (IsDraft)
+                    {
+                        <div class="so-fields">
+                            <div class="so-field">
+                                <span>@L["PromoUI:Customer"] *</span>
+                                <SalesOrderLookup Items="Lookups.Customers" Value="Input.CustomerId" Disabled="InputsDisabled"
+                                                  Label="@L["PromoUI:Customer"]" TestId="so-customer" ValueChanged="ChangeCustomerAsync" />
+                            </div>
+                            <label>@L["PromoUI:OrderDate"] *
+                                <input type="date" class="form-control form-control-sm" data-test-id="so-date" disabled="@InputsDisabled"
+                                       @bind="OrderDate" @bind:after="RefreshAsync" />
+                            </label>
+                            <label>@L["PromoUI:OrderTime"]
+                                <input type="time" step="1" class="form-control form-control-sm" disabled="@InputsDisabled"
+                                       @bind="Input.OrderTime" @bind:after="RefreshAsync" />
+                            </label>
+                            <div class="so-field">
+                                <span>@L["SO:Channel"]</span>
+                                <PromoLookupSelect Items="Lookups.Channels" Value="Input.PromotionChannelId" Disabled="InputsDisabled"
+                                                   Label="@L["SO:Channel"]" TestId="so-channel" ValueChanged="ChangeChannelAsync" />
+                            </div>
+                            <div class="so-field">
+                                <span>@L["SO:Location"]</span>
+                                <PromoLookupSelect Items="@(Customer?.Locations ?? [])" Value="Input.WarehouseLocationId"
+                                                   Disabled="@(InputsDisabled || Customer is null)" Label="@L["SO:Location"]"
+                                                   ValueChanged="ChangeLocationAsync" />
+                            </div>
+                            <label class="so-note">@L["SO:Note"]
+                                <textarea class="form-control form-control-sm" rows="2" maxlength="2000" disabled="@InputsDisabled"
+                                          @bind="Input.Note" @bind:event="oninput"></textarea>
+                            </label>
+                        </div>
+                    }
+                    else if (Detail is { } saved)
+                    {
+                        <dl class="so-fields so-facts">
+                            <div><dt>@L["PromoUI:Customer"]</dt><dd>@saved.Header.CustomerName</dd></div>
+                            <div><dt>@L["PromoUI:OrderDate"]</dt><dd>@Date(saved.Header.OrderDate)</dd></div>
+                            <div><dt>@L["PromoUI:OrderTime"]</dt><dd>@(saved.OrderTime?.ToString("T", CultureInfo.CurrentCulture) ?? "—")</dd></div>
+                            <div><dt>@L["SO:Channel"]</dt><dd>@(saved.Header.Channel ?? "—")</dd></div>
+                            <div><dt>@L["SO:Location"]</dt><dd>@(Customer?.Locations.FirstOrDefault(x => x.Id == saved.WarehouseLocationId)?.Name ?? "—")</dd></div>
+                            <div class="so-note"><dt>@L["SO:Note"]</dt><dd>@(saved.Note ?? "—")</dd></div>
+                        </dl>
+                    }
+                    @if (Customer is { } customer)
+                    {
+                        <dl class="so-fields so-facts so-customer-facts">
+                            <div><dt>@L["SO:Distributor"]</dt><dd>@customer.Company</dd></div>
+                            <div><dt>@L["SO:SalesPerson"]</dt><dd>@(customer.SalesPerson ?? "—")</dd></div>
+                            <div><dt>@L["SO:CustomerClass"]</dt><dd>@customer.CustomerClass</dd></div>
+                            <div><dt>@L["SO:SalesChannel"]</dt><dd>@customer.SalesChannel</dd></div>
+                            <div><dt>@L["SO:Territory"]</dt><dd>@customer.Territory</dd></div>
+                            <div class="so-note"><dt>@L["SO:Address"]</dt><dd>@(customer.Address ?? "—")</dd></div>
+                        </dl>
+                    }
+                </section>
+
+                <section class="promo-card promo-content so-order-lines">
+                    <div class="promo-toolbar">
+                        <h2>@L["PromoUI:OrderLines"]</h2>
+                        @if (IsDraft && CanCreate)
+                        {
+                            <button type="button" class="btn btn-outline-primary btn-sm" disabled="@InputsDisabled"
+                                    data-test-id="so-line-add" @onclick="AddLineAsync">@L["SO:AddLine"]</button>
+                        }
+                    </div>
+                    @if (IsDraft)
+                    {
+                        <div class="so-line-grid so-line-headers" aria-hidden="true">
+                            <span>@L["PromoUI:Product"]</span><span>@L["SO:Unit"]</span><span>@L["SO:Quantity"]</span>
+                            <span>@L["SO:UnitPrice"]</span><span>@L["SO:LineAmount"]</span><span>@L["SO:Stock"]</span><span></span>
+                        </div>
+                        @foreach (var line in Input.Lines)
+                        {
+                            <div class="so-line-grid so-line" data-test-id="so-line" @key="line">
+                                <div class="so-line-product">
+                                    <SalesOrderLookup Items="Lookups.Products" Value="line.ProductId" Disabled="InputsDisabled"
+                                                      Fallback="@SavedProduct(line)" Label="@L["PromoUI:Product"]" TestId="so-product"
+                                                      ValueChanged="value => ChangeProductAsync(line, value)" />
+                                </div>
+                                <PromoLookupSelect Items="Units(line.ProductId)" Value="line.UomId" Disabled="@(InputsDisabled || line.ProductId == Guid.Empty)"
+                                                   Label="@L["SO:Unit"]" TestId="so-uom" ValueChanged="value => ChangeUnitAsync(line, value)" />
+                                <input type="number" min="0.0001" step="0.0001" class="form-control form-control-sm"
+                                       aria-label="@L["SO:Quantity"]" data-test-id="so-qty" disabled="@InputsDisabled"
+                                       @bind:get="(line.Quantity > 0 ? (decimal?)line.Quantity : null)" @bind:event="oninput"
+                                       @bind:set="value => ChangeQuantityAsync(line, value)"
+                                       @onkeydown="args => QuantityKeyAsync(args)" />
+                                <input type="number" min="0" step="0.01" class="form-control form-control-sm"
+                                       aria-label="@L["SO:UnitPrice"]" data-test-id="so-price" disabled="@InputsDisabled"
+                                       @bind="line.UnitPrice" @bind:event="oninput" @bind:after="RefreshAsync" />
+                                <output class="so-line-amount" aria-label="@L["SO:LineAmount"]">@LineAmount(line)</output>
+                                <span class="so-line-stock" aria-label="@L["SO:Stock"]">@Available(line)</span>
+                                @if (CanCreate)
+                                {
+                                    <button type="button" class="btn btn-outline-danger btn-sm" disabled="@InputsDisabled"
+                                            data-test-id="so-line-remove" @onclick="() => RemoveLineAsync(line)">@L["SO:Delete"]</button>
+                                }
+                            </div>
+                        }
+                        @if (Input.Lines.Count == 0) { <p class="promo-empty">@L["SO:NoLines"]</p> }
+                    }
+                    else if (Detail is { } order)
+                    {
+                        <div class="so-readonly-lines">
+                            <PromoOrderLines Lines="@(order.Lines.Where(x => !x.IsFreeItem).ToList())" />
+                        </div>
+                    }
+                </section>
+
+                @if (FreeLines.Count > 0)
+                {
+                    <PromoSection Title="@L["PromoUI:FreeItems"]">
+                        <div class="so-readonly-lines">
+                            <PromoOrderLines Lines="FreeLines" />
+                        </div>
+                    </PromoSection>
+                }
+                <section class="promo-card promo-content" data-test-id="so-totals" aria-label="@L["SO:Totals"]">
+                    <PromoTotals Subtotal="Subtotal" Discount="Discount" Net="Net" />
+                </section>
+                @if (!IsDraft && Detail is { Logs.Count: > 0 } history)
+                {
+                    <details class="promo-card promo-content so-order-history">
+                        <summary><strong>@L["PromoUI:Logs"]</strong></summary>
+                        @foreach (var entry in history.Logs)
+                        {
+                            <details class="promo-log" @key="entry.Id">
+                                <summary>@Stamp(entry.CreationTime) · @Label(entry.ChangeType) · @L["PromoUI:LogDelta", Money(entry.DiscountDelta), Number(entry.FreeItemDelta)]</summary>
+                                <pre class="promo-json">@entry.RawJson</pre>
+                            </details>
+                        }
+                    </details>
+                }
+            </div>
+
+            <aside class="promo-card promo-content so-advisory" aria-label="@L["SO:Advisory"]">
+                <h2>@L["SO:Advisory"]</h2>
+                @if (Calculating) { <p role="status">@L["SO:Calculating"]</p> }
+                else if (IsDraft && Preview is null) { <p class="promo-empty">@L["SO:PreviewHint"]</p> }
+
+                @if (Preview?.GiftGroups.Count > 0)
+                {
+                    <div class="so-gift-banner" data-test-id="so-gift-banner">
+                        <span>@L[Preview.NeedsGiftSelection ? "SO:GiftPending" : "SO:GiftReview"]</span>
+                        <button type="button" class="btn btn-outline-primary btn-sm" disabled="@Busy" @onclick="OpenGifts">
+                            @L["SO:ChooseGifts"]
+                        </button>
+                    </div>
+                }
+                @if (Preview is not null || !IsDraft)
+                {
+                    <section data-test-id="so-applied">
+                        <h3>@L["SO:Applied", Applied.Count, Money(Discount)]</h3>
+                        @foreach (var item in Applied)
+                        {
+                            <details class="so-program" @key="item.ProgramId">
+                                <summary>@item.Code · @item.Description</summary>
+                                <p class="promo-calculation" data-test-id="calc-explain">@item.Explanation</p>
+                            </details>
+                        }
+                    </section>
+                    @if (IsDraft)
+                    {
+                        <section data-test-id="so-suggestion">
+                            <h3>@L["SO:Suggestions"]</h3>
+                            @foreach (var suggestion in Preview?.Suggestions ?? [])
+                            {
+                                <article class="so-program" @key="suggestion.ProgramId">
+                                    <strong>@suggestion.Program</strong>
+                                    <p>@SuggestionText(suggestion)</p>
+                                    @if (CanCreate)
+                                    {
+                                        <button type="button" class="btn btn-outline-primary btn-sm" data-test-id="so-suggestion-add"
+                                                disabled="@InputsDisabled" @onclick="() => AddSuggestionAsync(suggestion)">@L["SO:AddSuggestion"]</button>
+                                    }
+                                </article>
+                            }
+                            @if (Preview?.Suggestions.Count == 0) { <p class="promo-empty">@L["PromoUI:NoResults"]</p> }
+                        </section>
+                    }
+                    <details data-test-id="so-rejected">
+                        <summary><strong>@L["PromoUI:Rejected", Rejected.Count]</strong></summary>
+                        @foreach (var item in Rejected)
+                        {
+                            <article class="so-program" @key="item.ProgramId">
+                                <strong>@item.Code · @item.Description</strong>
+                                <p class="promo-calculation">@item.Explanation</p>
+                            </article>
+                        }
+                    </details>
+                    @foreach (var warning in Preview?.Simulation.Warnings ?? [])
+                    {
+                        <p class="so-warning">@warning.ProgramCode @warning.Message</p>
+                    }
+                }
+            </aside>
+        </div>
+    }
+</div>
+
+@if (GiftDialog is { } groups)
+{
+    <Modal Visible="true" Closing="CloseGiftsAsync">
+        <ModalContent Centered Size="ModalSize.Large">
+            <div class="so-gift-dialog" data-test-id="so-gift-dialog">
+                <ModalHeader><ModalTitle>@L["SO:ChooseGifts"]</ModalTitle><CloseButton Clicked="CloseGifts" /></ModalHeader>
+                <ModalBody>
+                    @foreach (var group in groups)
+                    {
+                        var key = (group.BreakId, group.LineIdx);
+                        <fieldset class="so-gift-options" @key="key">
+                            <legend>@group.Program · @group.Tier @GiftLine(group.LineIdx)</legend>
+                            <p>@L[group.ChooseOne ? "SO:ChooseOne" : "SO:AcceptGifts"]</p>
+                            @foreach (var option in group.Options)
+                            {
+                                <label data-test-id="so-gift-option" @key="option.Id">
+                                    <input type="@(group.ChooseOne ? "radio" : "checkbox")" name="@($"gift-{key.BreakId}-{key.LineIdx}")"
+                                           checked="@GiftSelection[key].Contains(option.Id)"
+                                           disabled="@(!option.CanSelect || (!CanCreate && !CanConfirm))"
+                                           @onchange="args => ToggleGift(group, option.Id, group.ChooseOne || args.Value is true)" />
+                                    <span>@Number(option.Quantity) @option.Unit · @option.Product</span>
+                                    <small>@L["SO:Available", Number(option.Available), option.Unit]</small>
+                                </label>
+                            }
+                        </fieldset>
+                    }
+                </ModalBody>
+                <ModalFooter>
+                    <Button Color="Color.Secondary" Clicked="CloseGifts">@L["PromoUI:Close"]</Button>
+                    @if (CanCreate || CanConfirm)
+                    {
+                        <button type="button" class="btn btn-primary" data-test-id="so-gift-confirm" disabled="@(!GiftSelectionValid)"
+                                @onclick="ApplyGiftsAsync">@L["PromoUI:Apply"]</button>
+                    }
+                </ModalFooter>
+            </div>
+        </ModalContent>
+    </Modal>
+}

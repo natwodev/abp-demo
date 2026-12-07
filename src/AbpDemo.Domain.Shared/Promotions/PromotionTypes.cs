@@ -25,14 +25,14 @@ public enum BudgetAllocationTarget { Company, Salesperson }
 public enum BudgetUnit { Amount, Quantity, Portion }
 public enum BudgetStatus { Open, Completed }
 public enum PromotionAction { Created, Updated, Completed, Cancelled, Duplicated, Submitted, Approved, Rejected, Recalled }
-public enum SalesOrderStatus { Confirmed, Cancelled }
+public enum SalesOrderStatus { Confirmed, Cancelled, Draft }
 public enum PromotionChangeType { Apply, NoOp }
 public enum PromotionReason
 {
     PromotionInactive, NotYetActive, Expired, NotFirstOrder, AlreadyUsed, Excluded,
     ExclusivityConflict, ExclusivityGroup, NotBestDeal, RuleNotMatched, MustHaveMissing,
     AmountBelowBreakpoint, QuantityBelowBreakpoint, BudgetExhausted, DiscountExceedsAmount,
-    OutOfStock, ConfigurationError
+    OutOfStock, ConfigurationError, GiftSelectionPending, GiftDeclined
 }
 
 public static class PromotionRules

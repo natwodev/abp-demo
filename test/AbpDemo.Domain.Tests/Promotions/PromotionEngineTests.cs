@@ -7,7 +7,7 @@ using Xunit;
 
 namespace AbpDemo;
 
-public class PromotionEngineTests
+public partial class PromotionEngineTests
 {
     private static readonly DateOnly Today = new(2026, 12, 7);
     private static readonly Guid CompanyId = Guid.NewGuid();
@@ -32,6 +32,10 @@ public class PromotionEngineTests
         var applied = Assert.Single(Calculate(Order(19), [promotion]).Applied);
         Assert.Equal(4, applied.Awards.SelectMany(x => x.Gifts).Sum(x => x.Quantity));
         Assert.Equal(new[] { 10m, 9m }, applied.Awards.Select(x => promotion.Breaks.Single(b => b.Id == x.BreakId).BreakValue));
+
+        var shortfall = Assert.Single(Calculate(Order(8), [promotion]).Rejected);
+        Assert.Equal(PromotionReason.QuantityBelowBreakpoint, shortfall.Reason);
+        Assert.Equal(UnitId, Assert.Single(shortfall.Trace!.CountingUnits!));
     }
 
     [Fact]
@@ -287,7 +291,10 @@ public class PromotionEngineTests
         first.Breaks[0].PromotionBudgetId = second.Breaks[0].PromotionBudgetId = budget.Id;
         var result = Engine.Calculate(Order(10), [first, second], resources);
         Assert.Equal(5, Assert.Single(Assert.Single(result.Applied).Awards).Charge!.Cost);
-        Assert.Equal(PromotionReason.BudgetExhausted, Assert.Single(result.Rejected).Reason);
+        var rejection = Assert.Single(result.Rejected);
+        Assert.Equal(PromotionReason.BudgetExhausted, rejection.Reason);
+        Assert.Equal(BudgetRejectionCause.Insufficient, rejection.Trace!.Budget!.Cause);
+        Assert.Equal(4, rejection.Trace.Budget.Available);
         Assert.Equal(11, budget.RemainingBudget);
         Assert.Equal(0, allocation.UsedAmount);
     }

@@ -159,7 +159,7 @@ public class PromotionExplanation(IStringLocalizer<AbpDemoResource> localizer,
         return localizer["Reason:" + rejected.Reason];
     }
 
-    private string DescribeBudgetRejection(PromotionBudgetRejection budget, IPromotionReferenceNames names)
+    public string DescribeBudgetRejection(PromotionBudgetRejection budget, IPromotionReferenceNames names)
     {
         if (budget.Unit is not { } unit || budget.Required is not { } required)
             return L("BudgetRejected:MissingBudget");

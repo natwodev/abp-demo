@@ -1,0 +1,293 @@
+using System;
+using System.Collections.Generic;
+using System.Data;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Threading.Tasks;
+using AbpDemo.Catalog;
+using AbpDemo.Permissions;
+using AbpDemo.Promotions;
+using Microsoft.AspNetCore.Authorization;
+using Volo.Abp;
+using Volo.Abp.Authorization;
+using Volo.Abp.Uow;
+
+namespace AbpDemo.Sales;
+
+public partial class SalesOrderAppService
+{
+    [Authorize(AbpDemoPermissions.SalesOrders.Default)]
+    public virtual async Task<SalesOrderEditorLookupsDto> GetEditorLookupsAsync()
+    {
+        var customers = await Repository<Customer>().GetListAsync();
+        var products = await Repository<Product>().GetListAsync(x => x.IsActive);
+        var channels = await Repository<PromotionChannel>().GetListAsync();
+        var units = (await Repository<UnitOfMeasure>().GetListAsync()).ToDictionary(x => x.Id);
+        var conversions = (await Repository<ProductUom>().GetListAsync()).ToLookup(x => x.ProductId);
+        return new(customers.OrderBy(x => x.Code).Select(x => new PromotionLookupDto(x.Id, x.Code, x.Name)).ToList(),
+            products.OrderBy(x => x.Code).Select(x => new PromotionLookupDto(x.Id, x.Code, x.Name, Price: x.SalesPrice,
+                BaseUomId: x.BaseUomId)).ToList(),
+            channels.OrderBy(x => x.Code).Select(x => new PromotionLookupDto(x.Id, x.Code, x.Name)).ToList(),
+            products.ToDictionary(x => x.Id, product => (IReadOnlyList<PromotionLookupDto>)conversions[product.Id]
+                .Where(x => x.ConversionRate > 0).Select(x => units.TryGetValue(x.UomId, out var unit)
+                    ? new PromotionLookupDto(unit.Id, unit.Code, unit.Name, ConversionRate: x.ConversionRate) : null)
+                .OfType<PromotionLookupDto>().OrderBy(x => x.Code).ToList()));
+    }
+
+    [Authorize(AbpDemoPermissions.SalesOrders.Default)]
+    public virtual async Task<SalesOrderCustomerDto> GetEditorCustomerAsync(Guid customerId)
+    {
+        var customer = await Repository<Customer>().GetAsync(customerId);
+        var company = await Repository<Company>().GetAsync(customer.CompanyId);
+        var salesPerson = customer.SalesPersonId is { } id ? await Repository<SalesPerson>().FindAsync(id) : null;
+        var customerClass = await Repository<CustomerClass>().GetAsync(customer.CustomerClassId);
+        var channel = await Repository<SalesChannel>().GetAsync(customer.SalesChannelId);
+        var territory = await Repository<Territory>().GetAsync(customer.TerritoryId);
+        var warehouses = (await Repository<Warehouse>().GetListAsync(x => x.CompanyId == customer.CompanyId))
+            .Select(x => x.Id).ToArray();
+        var locations = await Repository<WarehouseLocation>().GetListAsync(x => warehouses.Contains(x.WarehouseId));
+        var stock = await Repository<ProductWarehouse>().GetListAsync(x => warehouses.Contains(x.WarehouseId));
+        return new(customer.Name, company.Name, salesPerson?.Name, customerClass.Name, channel.Name, territory.Name,
+            customer.Address, locations.OrderBy(x => x.Code).Select(x => new PromotionLookupDto(x.Id, x.Code, x.Name)).ToList(),
+            stock.GroupBy(x => x.ProductId).ToDictionary(x => x.Key, x => x.Sum(y => Math.Max(0, y.QuantityOnHand))));
+    }
+
+    [Authorize(AbpDemoPermissions.SalesOrders.Default)]
+    public virtual async Task<SalesOrderPreviewDto> PreviewAsync(SalesOrderPreviewInput input)
+    {
+        var context = await LoadEditorAsync(input);
+        var result = Calculate(context);
+        return await BuildPreviewAsync(context, result, input.Order);
+    }
+
+    [Authorize(AbpDemoPermissions.SalesOrders.Create)]
+    public virtual async Task<SalesOrderDetailDto> SaveDraftAsync(Guid id, SalesOrderWriteInput input)
+    {
+        using var operation = BeginOrderWrite();
+        var existing = await LoadWritableDraftAsync(id, input.ConcurrencyStamp);
+        var context = await LoadEditorAsync(input.Preview);
+        var result = Calculate(context);
+        var order = await StoreDraftAsync(id, existing, input.Preview.Order, context, result, operation);
+        await operation.SaveChangesAsync();
+        var detail = await DetailAsync(order);
+        await operation.CompleteAsync();
+        return detail;
+    }
+
+    [Authorize(AbpDemoPermissions.SalesOrders.Confirm)]
+    public virtual async Task<SalesOrderConfirmationDto> ConfirmOrderAsync(Guid id, SalesOrderWriteInput input)
+    {
+        using var operation = BeginOrderWrite();
+        var existing = await Repository<SalesOrder>().FindAsync(id);
+        if (existing?.Status == SalesOrderStatus.Confirmed)
+        {
+            var alreadyConfirmed = await DetailAsync(existing);
+            await operation.CompleteAsync();
+            return new(alreadyConfirmed, null);
+        }
+        CheckDraftVersion(id, existing, input.ConcurrencyStamp);
+        var orderInput = input.Preview.Order;
+        if (existing is null)
+            await AuthorizationService.CheckAsync(AbpDemoPermissions.SalesOrders.Create);
+        else if (!await AuthorizationService.IsGrantedAsync(AbpDemoPermissions.SalesOrders.Create))
+            orderInput = ToOrderInput(existing, await GetPaidLinesAsync(id));
+
+        var context = await LoadEditorAsync(new() { Order = orderInput, GiftSelections = input.Preview.GiftSelections });
+        var result = Calculate(context);
+        if (result.GiftGroups.Any(x => x.Pending) || !SelectionsMatch(context.Order, result) ||
+            input.ReviewToken != ReviewToken(orderInput, context, result))
+        {
+            var review = await BuildPreviewAsync(context, result, orderInput);
+            await operation.CompleteAsync();
+            return new(null, review);
+        }
+
+        var order = existing ?? new SalesOrder(id) { OrderNo = await NewOrderNoAsync(orderInput.OrderDate) };
+        result = await ExplainAsync(result, context.Resources);
+        SetHeader(order, orderInput, context, result, SalesOrderStatus.Confirmed);
+        order.GiftSelectionsJson = null;
+        if (existing is not null)
+            await ReplaceDraftLinesAsync(order.Id, operation);
+        await StoreHeaderAsync(order, existing is null);
+        await PersistConfirmationAsync(order.Id, context, result);
+        await operation.SaveChangesAsync();
+        var detail = await DetailAsync(order);
+        await operation.CompleteAsync();
+        return new(detail, null);
+    }
+
+    [Authorize(AbpDemoPermissions.SalesOrders.Create)]
+    public virtual async Task DeleteDraftAsync(Guid id, string concurrencyStamp)
+    {
+        using var operation = BeginOrderWrite();
+        var draft = await Repository<SalesOrder>().FindAsync(id);
+        if (draft is not null)
+        {
+            CheckDraftVersion(id, draft, concurrencyStamp);
+            await Repository<SalesOrder>().DeleteAsync(draft);
+        }
+        await operation.CompleteAsync();
+    }
+
+    [Authorize(AbpDemoPermissions.SalesOrders.Create)]
+    public virtual async Task<SalesOrderDetailDto> DuplicateAsync(Guid id, Guid draftId)
+    {
+        using var operation = BeginOrderWrite();
+        if (id == draftId || draftId == Guid.Empty)
+            throw new BusinessException(PromotionErrorCodes.OrderChanged);
+        var saved = await Repository<SalesOrder>().FindAsync(draftId);
+        if (saved is null)
+        {
+            var source = await Repository<SalesOrder>().GetAsync(id);
+            var lines = await GetPaidLinesAsync(id);
+            // Copy the paid lines even when an item's catalogue entry is now inactive.
+            saved = new(draftId)
+            {
+                OrderNo = await NewOrderNoAsync(source.OrderDate), CustomerId = source.CustomerId, OrderDate = source.OrderDate,
+                OrderTime = source.OrderTime, PromotionChannelId = source.PromotionChannelId, CompanyId = source.CompanyId,
+                SalesPersonId = source.SalesPersonId, WarehouseLocationId = source.WarehouseLocationId, Note = source.Note,
+                SubTotal = source.SubTotal, NetTotal = source.SubTotal, Status = SalesOrderStatus.Draft
+            };
+            await Repository<SalesOrder>().InsertAsync(saved);
+            await Repository<SalesOrderLine>().InsertManyAsync(lines.Select(x => new SalesOrderLine(GuidGenerator.Create())
+            {
+                SalesOrderId = draftId, Idx = x.Idx, ProductId = x.ProductId, UomId = x.UomId,
+                Quantity = x.Quantity, UnitPrice = x.UnitPrice, Amount = x.Amount
+            }));
+            await operation.SaveChangesAsync();
+        }
+        var detail = await DetailAsync(saved);
+        await operation.CompleteAsync();
+        return detail;
+    }
+
+    private Task<List<SalesOrderLine>> GetPaidLinesAsync(Guid id) =>
+        Repository<SalesOrderLine>().GetListAsync(x => x.SalesOrderId == id && !x.IsFreeItem);
+
+    private static SalesOrderInput ToOrderInput(SalesOrder source, IEnumerable<SalesOrderLine> lines) => new()
+    {
+        CustomerId = source.CustomerId, OrderDate = source.OrderDate, OrderTime = source.OrderTime,
+        PromotionChannelId = source.PromotionChannelId, WarehouseLocationId = source.WarehouseLocationId,
+        Note = source.Note, Lines = lines.OrderBy(x => x.Idx).Select(x => new SalesOrderLineInput
+        {
+            ProductId = x.ProductId, UomId = x.UomId, Quantity = x.Quantity, UnitPrice = x.UnitPrice
+        }).ToList()
+    };
+
+    private IUnitOfWork BeginOrderWrite() =>
+        unitOfWork.Begin(requiresNew: true, isTransactional: true, isolationLevel: IsolationLevel.Serializable);
+
+    private async Task<SalesOrder?> LoadWritableDraftAsync(Guid id, string? stamp)
+    {
+        var order = await Repository<SalesOrder>().FindAsync(id);
+        CheckDraftVersion(id, order, stamp);
+        return order;
+    }
+
+    private static void CheckDraftVersion(Guid id, SalesOrder? order, string? stamp)
+    {
+        if (id == Guid.Empty || (order is null ? stamp is not null :
+            order.Status != SalesOrderStatus.Draft || stamp != order.ConcurrencyStamp))
+            throw new BusinessException(PromotionErrorCodes.OrderChanged);
+    }
+
+    private async Task<SalesOrder> StoreDraftAsync(Guid id, SalesOrder? existing, SalesOrderInput input,
+        CalculationContext context, EngineResult result, IUnitOfWork operation)
+    {
+        var order = existing ?? new SalesOrder(id) { OrderNo = await NewOrderNoAsync(input.OrderDate) };
+        SetHeader(order, input, context, result, SalesOrderStatus.Draft);
+        order.GiftSelectionsJson = JsonSerializer.Serialize(result.GiftGroups.Where(x => !x.Pending && x.Options.Any(y => y.CanSelect))
+            .Select(x => new SalesOrderGiftSelectionDto(x.Key.BreakId, x.Key.LineIdx, x.Selected)), PromotionRules.Json);
+        if (existing is not null)
+            await ReplaceDraftLinesAsync(order.Id, operation);
+        await StoreHeaderAsync(order, existing is null);
+        await Repository<SalesOrderLine>().InsertManyAsync(context.Order.Lines.Select(x => new SalesOrderLine(GuidGenerator.Create())
+        {
+            SalesOrderId = id, Idx = x.Idx, ProductId = x.Product.Id, UomId = x.UomId,
+            Quantity = x.Quantity, UnitPrice = x.UnitPrice, Amount = x.Amount,
+            DiscountAmount = result.LineDiscounts.GetValueOrDefault(x.Idx)
+        }));
+        return order;
+    }
+
+    private async Task ReplaceDraftLinesAsync(Guid id, IUnitOfWork operation)
+    {
+        await Repository<SalesOrderLine>().DeleteAsync(x => x.SalesOrderId == id);
+        await operation.SaveChangesAsync();
+    }
+
+    private Task StoreHeaderAsync(SalesOrder order, bool isNew) => isNew
+        ? Repository<SalesOrder>().InsertAsync(order) : Repository<SalesOrder>().UpdateAsync(order);
+
+    private static void SetHeader(SalesOrder order, SalesOrderInput input, CalculationContext context,
+        EngineResult result, SalesOrderStatus status)
+    {
+        order.CustomerId = context.Customer.Id;
+        order.OrderDate = input.OrderDate;
+        order.OrderTime = input.OrderTime;
+        order.PromotionChannelId = input.PromotionChannelId;
+        order.CompanyId = context.Customer.CompanyId;
+        order.SalesPersonId = context.Customer.SalesPersonId;
+        order.WarehouseLocationId = input.WarehouseLocationId;
+        order.SubTotal = result.SubTotal;
+        order.DiscountTotal = result.DiscountTotal;
+        order.NetTotal = result.NetTotal;
+        order.Status = status;
+        order.Note = input.Note?.Trim();
+    }
+
+    private static IReadOnlyList<SalesOrderGiftSelectionDto> ReadGiftSelections(SalesOrder order) =>
+        order.GiftSelectionsJson is { } json
+            ? JsonSerializer.Deserialize<List<SalesOrderGiftSelectionDto>>(json, PromotionRules.Json) ?? [] : [];
+
+    private async Task<CalculationContext> LoadEditorAsync(SalesOrderPreviewInput input)
+    {
+        var choices = new Dictionary<EngineGiftKey, IReadOnlyList<Guid>>();
+        foreach (var choice in input.GiftSelections ?? [])
+            if (choice is null || choice.ItemIds is null || !choices.TryAdd(new(choice.BreakId, choice.LineIdx), choice.ItemIds))
+                throw new BusinessException(PromotionErrorCodes.OrderGiftSelectionInvalid);
+        var context = await LoadAsync(input.Order, false);
+        return context with { Order = context.Order with { GiftSelections = choices } };
+    }
+
+    private static bool SelectionsMatch(EngineOrder order, EngineResult result) =>
+        order.GiftSelections!.All(choice => result.GiftGroups.Any(x => x.Key == choice.Key && !x.Pending &&
+            x.Options.Any(option => option.CanSelect) && x.Selected.ToHashSet().SetEquals(choice.Value)));
+
+    private static string ReviewToken(SalesOrderInput input, CalculationContext context, EngineResult result) =>
+        Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            input.CustomerId, input.OrderDate, input.OrderTime, input.PromotionChannelId, input.WarehouseLocationId,
+            Lines = context.Order.Lines.Select(x => new { ProductId = x.Product.Id, x.UomId, x.Quantity, x.UnitPrice }),
+            result.SubTotal, result.DiscountTotal, result.NetTotal, result.LineDiscounts, result.Applied, result.Rejected, result.Warnings,
+            Gifts = result.GiftGroups.Select(x => new
+            {
+                x.Key, x.ChooseOne, x.Pending, x.Selected,
+                Options = x.Options.Select(o => new { o.Id, o.Quantity, o.CanSelect })
+            })
+        }, PromotionRules.Json)));
+
+    private async Task<SalesOrderPreviewDto> BuildPreviewAsync(CalculationContext context, EngineResult result, SalesOrderInput input)
+    {
+        var activeProducts = (await Repository<Product>().GetListAsync(x => x.IsActive)).ToDictionary(x => x.Id, x => x.Name);
+        var suggestions = engine.Suggest(context.Order, context.Offers, context.Resources, activeProducts.Keys.ToHashSet());
+        var productIds = result.GiftGroups.SelectMany(x => x.Options).Select(x => x.ProductId)
+            .Concat(suggestions.SelectMany(x => x.Award.Gifts).Select(x => x.ProductId)).Distinct().ToArray();
+        var productNames = (await Repository<Product>().GetListAsync(x => productIds.Contains(x.Id)))
+            .ToDictionary(x => x.Id, x => x.Name);
+        var units = (await Repository<UnitOfMeasure>().GetListAsync()).ToDictionary(x => x.Id, x => x.Name);
+        var explained = await ExplainAsync(result, context.Resources);
+        return new(await MapSimulationAsync(explained, context), ReviewToken(input, context, result), result.GiftGroups
+            .Select(group => new SalesOrderGiftGroupDto(group.Key.BreakId, group.Key.LineIdx, group.Program, group.Tier,
+                group.ChooseOne, group.Pending, group.Options.Select(x => new SalesOrderGiftOptionDto(x.Id,
+                    productNames.GetValueOrDefault(x.ProductId, ""), units.GetValueOrDefault(x.UomId, ""),
+                    x.Quantity, x.Available, x.CanSelect)).ToList(), group.Selected)).ToList(),
+            suggestions.Select(x => new SalesOrderSuggestionDto(x.ProgramId, x.Program, x.ProductId, x.UomId, x.LineIdx,
+                activeProducts[x.ProductId], units[x.UomId], x.Quantity, x.Award.Trace is { } trace && (trace.UpperLimit <= 0 || trace.UncappedDiscount <= trace.UpperLimit)
+                    ? trace.Percent : null, x.Award.Discount,
+                x.Award.Gifts.GroupBy(g => (g.ProductId, g.UomId)).Select(g => new SalesOrderSuggestionGiftDto(
+                    productNames[g.Key.ProductId], units[g.Key.UomId], g.Sum(y => y.Quantity))).ToList(),
+                x.ChooseOne)).ToList());
+    }
+}

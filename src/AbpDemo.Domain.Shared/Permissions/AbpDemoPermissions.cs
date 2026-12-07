@@ -28,6 +28,7 @@ public static class AbpDemoPermissions
     {
         public const string Default = GroupName + ".SalesOrders";
         public const string Create = Default + ".Create";
+        public const string Confirm = Default + ".Confirm";
         public const string Cancel = Default + ".Cancel";
     }
 }

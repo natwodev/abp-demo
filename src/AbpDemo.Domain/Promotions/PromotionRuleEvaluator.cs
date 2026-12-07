@@ -123,7 +123,7 @@ public class PromotionRuleEvaluator : DomainService
         }
     }
 
-    private static decimal RequiredQuantity(EngineOrder order, RuleValue value)
+    internal static decimal RequiredQuantity(EngineOrder order, RuleValue value)
     {
         return order.Lines.Where(x => MatchesValue(value, new(x.Product.Id, x.Product.Code)))
             .Sum(x =>

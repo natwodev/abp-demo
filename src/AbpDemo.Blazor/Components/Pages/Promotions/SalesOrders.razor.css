@@ -1,0 +1,6 @@
+.so-page .promo-status-Draft { background: #fcebc2; color: #684600; }
+.so-table-wrap { max-width: 100%; overflow-x: auto; }
+.so-list { min-width: 47rem; }
+.so-list th:first-child { width: 16%; }
+.so-list th:nth-child(3) { width: 20%; }
+.so-list .so-number { text-align: end; font-variant-numeric: tabular-nums; }

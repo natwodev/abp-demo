@@ -18,7 +18,7 @@ using Volo.Abp.Uow;
 
 namespace AbpDemo.Sales;
 
-public class SalesOrderAppService(PromotionCatalog catalog, PromotionEngine engine, IUnitOfWorkManager unitOfWork) : AbpDemoAppService, ISalesOrderAppService
+public partial class SalesOrderAppService(PromotionCatalog catalog, PromotionEngine engine, IUnitOfWorkManager unitOfWork) : AbpDemoAppService, ISalesOrderAppService
 {
     private IRepository<T, Guid> Repository<T>() where T : class, IEntity<Guid> =>
         LazyServiceProvider.LazyGetRequiredService<IRepository<T, Guid>>();
@@ -30,24 +30,25 @@ public class SalesOrderAppService(PromotionCatalog catalog, PromotionEngine engi
         return await MapSimulationAsync(await ExplainAsync(Calculate(context), context.Resources), context);
     }
 
+    [Authorize(AbpDemoPermissions.Promotions.Simulate)]
     [Authorize(AbpDemoPermissions.SalesOrders.Create)]
     public virtual async Task<SalesOrderDetailDto> CreateAsync(SalesOrderInput input)
     {
         using var operation = unitOfWork.Begin(requiresNew: true, isTransactional: true, isolationLevel: IsolationLevel.Serializable);
         var context = await LoadAsync(input, false);
         var result = await ExplainAsync(Calculate(context), context.Resources);
-        var id = GuidGenerator.Create();
-        var order = new SalesOrder(id)
-        {
-            OrderNo = await NewOrderNoAsync(input.OrderDate),
-            CustomerId = context.Customer.Id, OrderDate = input.OrderDate, OrderTime = input.OrderTime,
-            PromotionChannelId = input.PromotionChannelId, CompanyId = context.Customer.CompanyId,
-            SalesPersonId = context.Customer.SalesPersonId, WarehouseLocationId = input.WarehouseLocationId,
-            SubTotal = result.SubTotal, DiscountTotal = result.DiscountTotal, NetTotal = result.NetTotal,
-            Status = SalesOrderStatus.Confirmed, Note = input.Note?.Trim()
-        };
+        var order = new SalesOrder(GuidGenerator.Create()) { OrderNo = await NewOrderNoAsync(input.OrderDate) };
+        SetHeader(order, input, context, result, SalesOrderStatus.Confirmed);
         await Repository<SalesOrder>().InsertAsync(order);
+        await PersistConfirmationAsync(order.Id, context, result);
+        await operation.SaveChangesAsync();
+        var detail = await DetailAsync(order);
+        await operation.CompleteAsync();
+        return detail;
+    }
 
+    private async Task PersistConfirmationAsync(Guid id, CalculationContext context, EngineResult result)
+    {
         var lines = context.Order.Lines.Select(x => new SalesOrderLine(GuidGenerator.Create())
         {
             SalesOrderId = id, Idx = x.Idx, ProductId = x.Product.Id, UomId = x.UomId,
@@ -97,11 +98,6 @@ public class SalesOrderAppService(PromotionCatalog catalog, PromotionEngine engi
             RawJson = JsonSerializer.Serialize(new OrderLog(movements, result), PromotionRules.Json)
         };
         await Repository<PromotionApplicationLog>().InsertAsync(log);
-        await operation.SaveChangesAsync();
-        var detail = await DetailAsync(order);
-        await operation.CompleteAsync();
-        return detail;
-
         SalesOrderDiscount NewDiscount(EngineApplied applied, EngineAward award, EngineCharge? charge,
             SalesOrderLine? giftLine = null) => new(GuidGenerator.Create())
         {
@@ -131,19 +127,27 @@ public class SalesOrderAppService(PromotionCatalog catalog, PromotionEngine engi
         var query = await Repository<SalesOrder>().GetQueryableAsync();
         if (input.Status.HasValue)
             query = query.Where(x => x.Status == input.Status);
+        if (input.FromDate.HasValue)
+            query = query.Where(x => x.OrderDate >= input.FromDate.Value);
+        if (input.ToDate.HasValue)
+            query = query.Where(x => x.OrderDate <= input.ToDate.Value);
         if (!string.IsNullOrWhiteSpace(input.Search))
         {
             var search = input.Search.Trim().ToUpperInvariant();
             var customers = await Repository<Customer>().GetQueryableAsync();
             query = query.Where(x => x.OrderNo.Contains(search) ||
-                customers.Any(c => c.Id == x.CustomerId && (c.Code.Contains(search) || c.Name.ToUpper().Contains(search))));
+                customers.Any(c => c.Id == x.CustomerId && (c.Code.ToUpper().Contains(search) || c.Name.ToUpper().Contains(search))));
         }
         var count = await AsyncExecuter.LongCountAsync(query);
         var orders = await AsyncExecuter.ToListAsync(query.OrderByDescending(x => x.OrderDate).ThenByDescending(x => x.CreationTime)
             .ThenBy(x => x.OrderNo).Skip(input.SkipCount).Take(input.MaxResultCount));
         var ids = orders.Select(x => x.CustomerId).Distinct().ToArray();
         var names = (await Repository<Customer>().GetListAsync(x => ids.Contains(x.Id))).ToDictionary(x => x.Id, x => x.Name);
-        return new(count, orders.Select(x => Header(x, names[x.CustomerId])).ToList());
+        var channelIds = orders.Select(x => x.PromotionChannelId).OfType<Guid>().Distinct().ToArray();
+        var channels = (await Repository<PromotionChannel>().GetListAsync(x => channelIds.Contains(x.Id)))
+            .ToDictionary(x => x.Id, x => x.Name);
+        return new(count, orders.Select(x => Header(x, names[x.CustomerId],
+            x.PromotionChannelId is { } channel ? channels.GetValueOrDefault(channel) : null)).ToList());
     }
 
     [Authorize(AbpDemoPermissions.SalesOrders.Default)]
@@ -151,18 +155,23 @@ public class SalesOrderAppService(PromotionCatalog catalog, PromotionEngine engi
 
     [Authorize(AbpDemoPermissions.SalesOrders.Default)]
     [Authorize(AbpDemoPermissions.SalesOrders.Cancel)]
-    public virtual async Task<SalesOrderDetailDto> CancelAsync(Guid id)
+    public virtual async Task<SalesOrderDetailDto> CancelAsync(Guid id, string? concurrencyStamp = null)
     {
         using var operation = unitOfWork.Begin(requiresNew: true, isTransactional: true, isolationLevel: IsolationLevel.Serializable);
         var order = await Repository<SalesOrder>().GetAsync(id);
         if (order.Status != SalesOrderStatus.Cancelled)
         {
-            var logs = await Repository<PromotionApplicationLog>().GetListAsync(x => x.SalesOrderId == id);
-            var original = logs.SingleOrDefault()
-                ?? throw new BusinessException(PromotionErrorCodes.OrderLedgerInvalid);
-            var log = JsonSerializer.Deserialize<OrderLog>(original.RawJson, PromotionRules.Json)
-                ?? throw new BusinessException(PromotionErrorCodes.OrderLedgerInvalid);
-            await MoveResourcesAsync(log.Movements, -1);
+            if (concurrencyStamp is not null && concurrencyStamp != order.ConcurrencyStamp)
+                throw new BusinessException(PromotionErrorCodes.OrderChanged);
+            if (order.Status == SalesOrderStatus.Confirmed)
+            {
+                var logs = await Repository<PromotionApplicationLog>().GetListAsync(x => x.SalesOrderId == id);
+                var original = logs.SingleOrDefault()
+                    ?? throw new BusinessException(PromotionErrorCodes.OrderLedgerInvalid);
+                var log = JsonSerializer.Deserialize<OrderLog>(original.RawJson, PromotionRules.Json)
+                    ?? throw new BusinessException(PromotionErrorCodes.OrderLedgerInvalid);
+                await MoveResourcesAsync(log.Movements, -1);
+            }
             order.Status = SalesOrderStatus.Cancelled;
             await Repository<SalesOrder>().UpdateAsync(order);
             await operation.SaveChangesAsync();
@@ -279,13 +288,17 @@ public class SalesOrderAppService(PromotionCatalog catalog, PromotionEngine engi
         var discounts = await Repository<SalesOrderDiscount>().GetListAsync(x => x.SalesOrderId == id);
         var logs = await Repository<PromotionApplicationLog>().GetListAsync(x => x.SalesOrderId == id);
         var saved = ReadExplanation(logs);
-        return new(Header(order, customer.Name), order.OrderTime, order.CompanyId, order.SalesPersonId,
+        var channel = order.PromotionChannelId is { } channelId
+            ? await Repository<PromotionChannel>().FindAsync(channelId) : null;
+        return new(Header(order, customer.Name, channel?.Name), order.OrderTime, order.CompanyId, order.SalesPersonId,
             order.PromotionChannelId, order.WarehouseLocationId, order.Note, await MapLinesAsync(lines),
             discounts.OrderBy(x => x.Id).Select(x => new SalesOrderDiscountDto(x.Id, x.PromotionProgramId, x.PromotionBreakId,
                 x.SalesOrderLineId, x.DiscountAmount, x.FreeProductId, x.FreeQuantity, x.PromotionBudgetId, x.BudgetCost, x.Description)).ToList(),
             logs.OrderByDescending(x => x.CreationTime).Select(x => new SalesOrderLogDto(x.Id, x.CreationTime, x.ChangeType,
                 x.DiscountDelta, x.FreeItemDelta, x.RawJson)).ToList())
         {
+            ConcurrencyStamp = order.ConcurrencyStamp,
+            GiftSelections = ReadGiftSelections(order),
             Applied = (saved?.Applied ?? []).Where(x => x.Explanation is not null).Select(MapApplied).ToList(),
             Rejected = (saved?.Rejected ?? []).Where(x => x.Explanation is not null).Select(MapRejected).ToList()
         };
@@ -307,19 +320,23 @@ public class SalesOrderAppService(PromotionCatalog catalog, PromotionEngine engi
         return new(result.SubTotal, result.DiscountTotal, result.NetTotal, mappedLines,
             result.Applied.Select(MapApplied).ToList(), result.Rejected.Select(MapRejected).ToList(),
             result.Warnings.Select(x => new PromotionWarningDto(x.Reason, x.ProgramCode, x.ProductId,
-                L["Reason:" + x.Reason])).ToList());
+                x.Explanation ?? L["Reason:" + x.Reason]) { Trace = x.Trace }).ToList());
     }
 
     private async Task<EngineResult> ExplainAsync(EngineResult result, EngineResources resources)
     {
         var explanation = LazyServiceProvider.LazyGetRequiredService<PromotionExplanation>();
-        var refs = result.Applied.Count > 0 || result.Rejected.Any(x => x.Trace?.Budget?.AllocateTo is not null || x.Trace?.CountingUnits?.Count > 0)
+        var refs = result.Applied.Count > 0 ||
+            result.Rejected.Any(x => x.Trace?.Budget?.AllocateTo is not null || x.Trace?.CountingUnits?.Count > 0) ||
+            result.Warnings.Any(x => x.Trace?.Budget?.AllocateTo is not null)
             ? await LazyServiceProvider.LazyGetRequiredService<PromotionReferenceLoader>().LoadAsync(includeRules: false)
             : new PromotionReferences();
         return result with
         {
             Applied = result.Applied.Select(x => x with { Explanation = explanation.DescribeApplied(x, refs, resources.Budgets) }).ToList(),
-            Rejected = result.Rejected.Select(x => x with { Explanation = explanation.DescribeRejected(x, refs) }).ToList()
+            Rejected = result.Rejected.Select(x => x with { Explanation = explanation.DescribeRejected(x, refs) }).ToList(),
+            Warnings = result.Warnings.Select(x => x.Trace?.Budget is { } budget
+                ? x with { Explanation = explanation.DescribeBudgetRejection(budget, refs) } : x).ToList()
         };
     }
 
@@ -359,8 +376,8 @@ public class SalesOrderAppService(PromotionCatalog catalog, PromotionEngine engi
             x.WarehouseId, x.WarehouseLocationId, units[x.UomId].Name)).ToList();
     }
 
-    private static SalesOrderListItemDto Header(SalesOrder x, string name) =>
-        new(x.Id, x.OrderNo, x.OrderDate, x.CustomerId, name, x.SubTotal, x.DiscountTotal, x.NetTotal, x.Status);
+    private static SalesOrderListItemDto Header(SalesOrder x, string name, string? channel) =>
+        new(x.Id, x.OrderNo, x.OrderDate, x.CustomerId, name, x.SubTotal, x.DiscountTotal, x.NetTotal, x.Status, channel);
 
     private sealed record CalculationContext(Customer Customer, EngineOrder Order, IReadOnlyList<EngineOffer> Offers, EngineResources Resources);
     internal sealed record StockMovement(Guid StockId, decimal BaseQuantity);

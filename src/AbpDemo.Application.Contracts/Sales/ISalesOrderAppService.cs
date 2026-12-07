@@ -13,7 +13,14 @@ public interface ISalesOrderAppService : IApplicationService
     Task<SalesOrderDetailDto> CreateAsync(SalesOrderInput input);
     Task<PagedResultDto<SalesOrderListItemDto>> GetListAsync(SalesOrderListInput input);
     Task<SalesOrderDetailDto> GetAsync(Guid id);
-    Task<SalesOrderDetailDto> CancelAsync(Guid id);
+    Task<SalesOrderDetailDto> CancelAsync(Guid id, string? concurrencyStamp = null);
+    Task<SalesOrderEditorLookupsDto> GetEditorLookupsAsync();
+    Task<SalesOrderCustomerDto> GetEditorCustomerAsync(Guid customerId);
+    Task<SalesOrderPreviewDto> PreviewAsync(SalesOrderPreviewInput input);
+    Task<SalesOrderDetailDto> SaveDraftAsync(Guid id, SalesOrderWriteInput input);
+    Task<SalesOrderConfirmationDto> ConfirmOrderAsync(Guid id, SalesOrderWriteInput input);
+    Task DeleteDraftAsync(Guid id, string concurrencyStamp);
+    Task<SalesOrderDetailDto> DuplicateAsync(Guid id, Guid draftId);
 }
 
 public class SalesOrderInput
@@ -40,10 +47,12 @@ public class SalesOrderListInput : PagedResultRequestDto
 {
     public string? Search { get; set; }
     public SalesOrderStatus? Status { get; set; }
+    public DateOnly? FromDate { get; set; }
+    public DateOnly? ToDate { get; set; }
 }
 
 public sealed record SalesOrderListItemDto(Guid Id, string OrderNo, DateOnly OrderDate, Guid CustomerId,
-    string CustomerName, decimal SubTotal, decimal DiscountTotal, decimal NetTotal, SalesOrderStatus Status);
+    string CustomerName, decimal SubTotal, decimal DiscountTotal, decimal NetTotal, SalesOrderStatus Status, string? Channel = null);
 
 public sealed record SalesOrderLineDto(Guid? Id, int Idx, Guid ProductId, string ProductCode, string ProductName,
     Guid UomId, string UomCode, decimal Quantity, decimal UnitPrice, decimal Amount, decimal Discount,
@@ -57,6 +66,8 @@ public sealed record SalesOrderDetailDto(SalesOrderListItemDto Header, TimeOnly?
     Guid? SalesPersonId, Guid? PromotionChannelId, Guid? WarehouseLocationId, string? Note,
     IReadOnlyList<SalesOrderLineDto> Lines, IReadOnlyList<SalesOrderDiscountDto> Discounts, IReadOnlyList<SalesOrderLogDto> Logs)
 {
+    public string? ConcurrencyStamp { get; init; }
+    public IReadOnlyList<SalesOrderGiftSelectionDto> GiftSelections { get; init; } = [];
     public IReadOnlyList<PromotionAppliedDto> Applied { get; init; } = [];
     public IReadOnlyList<PromotionRejectedDto> Rejected { get; init; } = [];
 }

@@ -13,7 +13,7 @@ using Xunit;
 namespace AbpDemo.EntityFrameworkCore.Promotions;
 
 [Collection(AbpDemoTestConsts.CollectionDefinitionName)]
-public class PromotionApplicationTests : AbpDemoEntityFrameworkCoreTestBase
+public partial class PromotionApplicationTests : AbpDemoEntityFrameworkCoreTestBase
 {
     private readonly IPromotionAppService promotions;
     private readonly IPromotionLookupAppService lookups;

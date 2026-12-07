@@ -135,8 +135,22 @@ public class PromotionBudgetTests : AbpDemoEntityFrameworkCoreTestBase
         var item = Assert.Single((await Budgets.GetListAsync(new() { Search = "NS-TIEN" })).Items);
         var orderInput = await SampleOrderAsync();
         var initial = await Budgets.GetAsync(item.Id);
+        var allocatedPreview = await Orders.SimulateAsync(orderInput);
+        Assert.Contains("Trừ 30.000 ₫ vào “Ngân sách giảm tiền Tết” (cả phần phân bổ).",
+            Assert.Single(allocatedPreview.Applied, x => x.Code == "TET27-VANG").Explanation);
+
         var opened = await Budgets.ReopenAsync(item.Id, new(initial.ConcurrencyStamp));
-        var onlyAnotherDistributor = Edit(opened);
+        var lowAllocation = Edit(opened);
+        var distributor = (await Budgets.GetTargetsAsync()).Companies.Single(x => x.Code == "NPP1");
+        lowAllocation.Allocations.Single(x => x.TargetId == distributor.Id).Amount = 29_000;
+        var lowered = await Budgets.UpdateAsync(item.Id, lowAllocation);
+        var limited = await Budgets.CompleteAsync(item.Id, new(lowered.ConcurrencyStamp));
+        var shortfall = Assert.Single((await Orders.SimulateAsync(orderInput)).Rejected, x => x.Code == "TET27-VANG");
+        Assert.Contains($"Phần phân bổ cho {distributor.Name} trong ngân sách", shortfall.Explanation);
+        Assert.Equal(BudgetRejectionCause.Insufficient, shortfall.Trace!.Budget!.Cause);
+
+        var reopenedLimited = await Budgets.ReopenAsync(item.Id, new(limited.ConcurrencyStamp));
+        var onlyAnotherDistributor = Edit(reopenedLimited);
         onlyAnotherDistributor.Allocations.RemoveAll(x => x.TargetId == opened.Allocations.Single(a => a.Code == "NPP1").TargetId);
         var edited = await Budgets.UpdateAsync(item.Id, onlyAnotherDistributor);
         var completed = await Budgets.CompleteAsync(item.Id, new(edited.ConcurrencyStamp));
@@ -147,7 +161,6 @@ public class PromotionBudgetTests : AbpDemoEntityFrameworkCoreTestBase
         Assert.Equal(0, rejected.Trace.Budget.Available);
         Assert.Equal(30_000, rejected.Trace.Budget.Required);
         Assert.Contains("NS-TIEN", rejected.Explanation);
-        var distributor = (await Budgets.GetTargetsAsync()).Companies.Single(x => x.Code == "NPP1");
         Assert.Contains(distributor.Name, rejected.Explanation);
         Assert.Contains("còn 0 ₫, cần 30.000 ₫", rejected.Explanation!, StringComparison.OrdinalIgnoreCase);
 
@@ -157,7 +170,8 @@ public class PromotionBudgetTests : AbpDemoEntityFrameworkCoreTestBase
         var shared = await Budgets.UpdateAsync(item.Id, useShared);
         await Budgets.CompleteAsync(item.Id, new(shared.ConcurrencyStamp));
         var saved = await Orders.CreateAsync(orderInput);
-        Assert.Single(saved.Applied, x => x.Code == "TET27-VANG");
+        var applied = Assert.Single(saved.Applied, x => x.Code == "TET27-VANG");
+        Assert.Contains("Trừ 30.000 ₫ vào “Ngân sách giảm tiền Tết”.", applied.Explanation);
         var charge = Assert.Single(saved.Discounts, x => x.PromotionBudgetId == item.Id);
         Assert.Equal(30_000, charge.BudgetCost);
         var consumed = await Budgets.GetAsync(item.Id);

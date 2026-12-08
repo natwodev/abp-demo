@@ -190,7 +190,8 @@
     {
         while (Node.Values.Count < 2)
             Node.Values.Add(new RuleValue());
-        return ReplaceValueAsync(index, new RuleValue(Code: value));
+        // Cây điều kiện lưu giờ dạng «HH:mm».
+        return ReplaceValueAsync(index, new RuleValue(Code: RangeInputType == "time" ? PromotionRules.NormalizeTime(value) : value));
     }
 
     private Task RemoveValueAsync(RuleValue value)

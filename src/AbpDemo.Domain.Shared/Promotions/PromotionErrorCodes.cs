@@ -23,6 +23,8 @@ public static class PromotionErrorCodes
     public const string ApprovalStepChanged = Prefix + "ApprovalStepChanged";
     public const string ApprovalComment = Prefix + "ApprovalComment";
     public const string ApprovalSetup = Prefix + "ApprovalSetup";
+    public const string ApprovalNotAllowed = Prefix + "ApprovalNotAllowed";
+    public const string ApprovalRecallNotAllowed = Prefix + "ApprovalRecallNotAllowed";
     public const string ImageType = Prefix + "ImageType";
     public const string ImageSize = Prefix + "ImageSize";
     public const string ImageLimit = Prefix + "ImageLimit";

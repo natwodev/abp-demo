@@ -30,6 +30,8 @@ public class AbpDemoPermissionDefinitionProvider : PermissionDefinitionProvider
 
         foreach (var (view, create, update, delete) in new[]
         {
+            (AbpDemoPermissions.Numberings.Default, AbpDemoPermissions.Numberings.Create,
+                AbpDemoPermissions.Numberings.Update, AbpDemoPermissions.Numberings.Delete),
             (AbpDemoPermissions.OrderTypes.Default, AbpDemoPermissions.OrderTypes.Create,
                 AbpDemoPermissions.OrderTypes.Update, AbpDemoPermissions.OrderTypes.Delete),
             (AbpDemoPermissions.Distributors.Default, AbpDemoPermissions.Distributors.Create,

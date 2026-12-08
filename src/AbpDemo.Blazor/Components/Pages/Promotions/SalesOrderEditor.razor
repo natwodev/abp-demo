@@ -49,6 +49,10 @@
 
     @if (Error is not null) { <Alert Color="Color.Danger" Visible>@Error</Alert> }
     @if (Notice is not null) { <Alert Color="Color.Warning" Visible>@Notice</Alert> }
+    @if (Ready && numberingWarning is { } warned && warned.Order == Detail?.Header.Id)
+    {
+        <Alert Color="Color.Warning" Visible data-test-id="so-numbering-warning">@warned.Text</Alert>
+    }
     @if (Ready && IsDraft && Preview?.CalculationFailed == true)
     {
         <Alert Color="Color.Warning" Visible data-test-id="so-calc-failed">@L["SO:CalculationFailed"]</Alert>

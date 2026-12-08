@@ -86,6 +86,10 @@
                 <a href="@($"sales-orders/{saved.Header.Id}")">@L["PromoUI:ViewDetails"]</a>
             </AuthorizeView>
         </Alert>
+        @if (saved.NumberingWarning is { } numberingWarning)
+        {
+            <Alert Color="Color.Warning" Visible>@numberingWarning</Alert>
+        }
         <section class="promo-card promo-content">
             <PromoTotals Subtotal="saved.Header.SubTotal" Discount="saved.Header.DiscountTotal" Net="saved.Header.NetTotal" />
             <PromoOrderLines Lines="saved.Lines" />

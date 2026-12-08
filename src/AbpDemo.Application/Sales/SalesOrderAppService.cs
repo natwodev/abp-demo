@@ -2,10 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.Data;
 using System.Linq;
-using System.Security.Cryptography;
 using System.Text.Json;
 using System.Threading.Tasks;
 using AbpDemo.Catalog;
+using AbpDemo.Numbering;
 using AbpDemo.Permissions;
 using AbpDemo.Promotions;
 using Microsoft.AspNetCore.Authorization;
@@ -18,7 +18,8 @@ using Volo.Abp.Uow;
 
 namespace AbpDemo.Sales;
 
-public partial class SalesOrderAppService(PromotionCatalog catalog, PromotionEngine engine, IUnitOfWorkManager unitOfWork) : AbpDemoAppService, ISalesOrderAppService
+public partial class SalesOrderAppService(PromotionCatalog catalog, PromotionEngine engine, IUnitOfWorkManager unitOfWork,
+    NumberingManager numbering) : AbpDemoAppService, ISalesOrderAppService
 {
     private IRepository<T, Guid> Repository<T>() where T : class, IEntity<Guid> =>
         LazyServiceProvider.LazyGetRequiredService<IRepository<T, Guid>>();
@@ -35,16 +36,18 @@ public partial class SalesOrderAppService(PromotionCatalog catalog, PromotionEng
     [Authorize(AbpDemoPermissions.SalesOrders.Create)]
     public virtual async Task<SalesOrderDetailDto> CreateAsync(SalesOrderInput input)
     {
-        using var operation = unitOfWork.Begin(requiresNew: true, isTransactional: true, isolationLevel: IsolationLevel.Serializable);
+        using var operation = BeginOrderWrite();
+        await numbering.LockAsync();
         var context = await LoadAsync(input, false);
         EnsureTypeActive(context.OrderType);
         var result = await ExplainAsync(Calculate(context), context.Resources);
-        var order = new SalesOrder(GuidGenerator.Create()) { OrderNo = await NewOrderNoAsync(input.OrderDate) };
+        var number = await IssueOrderNoAsync(context.OrderType, context.Customer.CompanyId, input.OrderDate);
+        var order = new SalesOrder(GuidGenerator.Create()) { OrderNo = number.Text };
         SetHeader(order, input, context, result, SalesOrderStatus.Confirmed);
         await Repository<SalesOrder>().InsertAsync(order);
         await PersistConfirmationAsync(order.Id, context, result);
         await operation.SaveChangesAsync();
-        var detail = await DetailAsync(order);
+        var detail = WithWarning(await DetailAsync(order), number);
         await operation.CompleteAsync();
         return detail;
     }
@@ -111,17 +114,22 @@ public partial class SalesOrderAppService(PromotionCatalog catalog, PromotionEng
         };
     }
 
-    private async Task<string> NewOrderNoAsync(DateOnly date)
+    // Số đơn chỉ do máy chủ cấp, trong giao dịch đang lưu đơn: lưu hỏng thì số được trả lại.
+    private async Task<IssuedNumber> IssueOrderNoAsync(OrderType? type, Guid companyId, DateOnly date)
     {
-        var repository = Repository<SalesOrder>();
-        string number;
-        do
-        {
-            number = FormattableString.Invariant($"SO-{date:yyyyMMdd}-{RandomNumberGenerator.GetHexString(10)}");
-        } while (await repository.AnyAsync(x => x.OrderNo == number));
-
-        return number;
+        var company = await Repository<Company>().GetAsync(companyId);
+        var orders = Repository<SalesOrder>();
+        return await numbering.IssueAsync(type?.NumberingSequenceId, companyId, company.Code, date,
+            text => orders.AnyAsync(x => x.OrderNo == text));
     }
+
+    private SalesOrderDetailDto WithWarning(SalesOrderDetailDto detail, IssuedNumber? number) =>
+        number is { NearlyExhausted: true }
+            ? detail with
+            {
+                NumberingWarning = L["SO:NumberingWarning", number.Sequence.Name, number.Number, number.Sequence.MaxNumber]
+            }
+            : detail;
 
     [Authorize(AbpDemoPermissions.SalesOrders.Default)]
     public virtual async Task<PagedResultDto<SalesOrderListItemDto>> GetListAsync(SalesOrderListInput input)
@@ -258,13 +266,14 @@ public partial class SalesOrderAppService(PromotionCatalog catalog, PromotionEng
             lines.Add(line);
         }
 
-        var previousOrders = (await Repository<SalesOrder>().GetListAsync(x => x.CustomerId == customer.Id &&
-            x.Status == SalesOrderStatus.Confirmed)).Select(x => x.Id).ToArray();
+        var confirmed = await Repository<SalesOrder>().GetListAsync(x => x.CustomerId == customer.Id &&
+            x.Status == SalesOrderStatus.Confirmed);
+        var previousOrders = confirmed.Select(x => x.Id).ToArray();
         var usedPrograms = (await Repository<SalesOrderDiscount>().GetListAsync(x => previousOrders.Contains(x.SalesOrderId)))
             .Select(x => x.PromotionProgramId).ToHashSet();
         var order = new EngineOrder(input.OrderDate, input.OrderTime, customer.CompanyId, customer.SalesPersonId,
             await catalog.GetCustomerAttributesAsync(customer, input.PromotionChannelId, input.WarehouseLocationId),
-            lines, previousOrders.Length != 0, usedPrograms, includeOpen);
+            lines, await HasCountedOrderAsync(confirmed), usedPrograms, includeOpen);
         // Loại đơn không tính khuyến mãi: engine không nhận chương trình nào nên không giảm, không tặng, không gợi ý.
         var programs = orderType is { ApplyPromotion: false } ? [] : await Repository<PromotionProgram>().GetListAsync();
         var tiers = (await Repository<PromotionBreak>().GetListAsync()).ToLookup(x => x.PromotionProgramId);
@@ -278,6 +287,25 @@ public partial class SalesOrderAppService(PromotionCatalog catalog, PromotionEng
         var stock = (await Repository<ProductWarehouse>().GetListAsync()).Select(x =>
             new EngineStock(x.Id, x.ProductId, x.WarehouseId, warehouses[x.WarehouseId], x.QuantityOnHand)).ToList();
         return new(customer, orderType, order, offers, new(products, stock, budgets));
+    }
+
+    // Đơn không tính khuyến mãi (đơn mẫu) không làm khách mất quyền «chỉ đơn đầu tiên».
+    private async Task<bool> HasCountedOrderAsync(IReadOnlyList<SalesOrder> confirmed)
+    {
+        if (confirmed.Count == 0)
+            return false;
+        var skippingTypes = (await Repository<OrderType>().GetListAsync(x => !x.ApplyPromotion)).Select(x => x.Id).ToHashSet();
+        bool SkippingType(SalesOrder order) => order.OrderTypeId is { } type && skippingTypes.Contains(type);
+        // Đơn thường được xét trước để thường chỉ phải đọc một nhật ký.
+        foreach (var order in confirmed.OrderBy(SkippingType))
+        {
+            var id = order.Id;
+            var log = ReadLog(await Repository<PromotionApplicationLog>().GetListAsync(x => x.SalesOrderId == id));
+            // Đơn đã xác nhận giữ đúng cách tính lúc xác nhận; chỉ đơn không có nhật ký mới xét theo loại hiện tại.
+            if (!(log?.PromotionSkipped ?? SkippingType(order)))
+                return true;
+        }
+        return false;
     }
 
     private Task<OrderType?> DefaultTypeAsync() => Repository<OrderType>().FindAsync(x => x.IsDefault);

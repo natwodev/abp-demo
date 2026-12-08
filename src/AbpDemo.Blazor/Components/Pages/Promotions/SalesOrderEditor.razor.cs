@@ -40,6 +40,8 @@ public partial class SalesOrderEditor
     private bool IsDraft => Status == SalesOrderStatus.Draft;
     private bool InputsDisabled => Busy || !CanCreate;
     private string? Notice { get; set; }
+    // Giữ riêng với Notice: phải còn sau khi màn chuyển sang địa chỉ của đơn vừa cấp số và tính lại.
+    private (Guid Order, string Text)? numberingWarning;
     private SalesOrderDetailDto? Detail { get; set; }
     private SalesOrderPreviewDto? Preview { get; set; }
     private SalesOrderInput Input { get; set; } = new();
@@ -389,6 +391,7 @@ public partial class SalesOrderEditor
             return;
         Detail = saved;
         Choices = saved.GiftSelections;
+        KeepNumberingWarning(saved);
         if (Id is null)
             Navigation.NavigateTo($"sales-orders/{saved.Header.Id}");
         else
@@ -421,6 +424,7 @@ public partial class SalesOrderEditor
         {
             // Lời nhắc «bấm lần nữa» / «đơn đã đổi» của lượt trước không còn đúng khi đã xác nhận.
             Notice = null;
+            KeepNumberingWarning(confirmed);
             ResetPreview();
             if (Id is null)
                 Navigation.NavigateTo($"sales-orders/{confirmed.Header.Id}");
@@ -463,7 +467,16 @@ public partial class SalesOrderEditor
         SalesOrderDetailDto? duplicate = null;
         await RunAsync(async () => duplicate = await RequestAsync(() => Orders.DuplicateAsync(order.Header.Id, id)));
         if (duplicate is not null)
+        {
+            KeepNumberingWarning(duplicate);
             Navigation.NavigateTo($"sales-orders/{duplicate.Header.Id}");
+        }
+    }
+
+    private void KeepNumberingWarning(SalesOrderDetailDto saved)
+    {
+        if (saved.NumberingWarning is { } text)
+            numberingWarning = (saved.Header.Id, text);
     }
 
     private bool GiftSelectionValid => GiftDialog?.All(group => !group.ChooseOne || !group.Options.Any(x => x.CanSelect) ||

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -50,6 +51,16 @@ public static class PromotionRules
     public static bool AcceptsBudget(PromoBy promoBy, BudgetUnit unit) =>
         promoBy == PromoBy.AQ || unit == BudgetUnit.Portion ||
         (promoBy == PromoBy.Q ? unit == BudgetUnit.Quantity : unit == BudgetUnit.Amount);
+
+    // Ô giờ của trình duyệt trả «08:30:00»; điều kiện chỉ tính đến phút nên giây phải bằng 0.
+    private static readonly string[] TimeFormats = ["HH:mm", "HH:mm':00'"];
+
+    public static bool TryParseTime(string? code, out TimeOnly value) =>
+        TimeOnly.TryParseExact(code, TimeFormats, CultureInfo.InvariantCulture, DateTimeStyles.None, out value);
+
+    /// <summary>Giờ viết đúng được đưa về dạng «HH:mm»; chuỗi khác giữ nguyên để bước kiểm báo lỗi.</summary>
+    public static string? NormalizeTime(string? code) =>
+        TryParseTime(code, out var time) ? time.ToString("HH:mm", CultureInfo.InvariantCulture) : code;
 
     public static bool IsProductDimension(string? dimension) =>
         dimension is "PRODUCT" or "PRODUCT_CLASS" or "PRODUCT_GROUP";

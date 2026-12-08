@@ -12,6 +12,7 @@ using ClosedXML.Excel;
 using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Validation;
 using Volo.Abp;
+using Volo.Abp.AspNetCore.ExceptionHandling;
 using Volo.Abp.Authorization;
 using Volo.Abp.BlobStoring;
 using Volo.Abp.Content;
@@ -67,8 +68,20 @@ public class PromotionV2Tests : AbpDemoEntityFrameworkCoreTestBase
         await setup.UpdateLevelsAsync(new([new(1, "Cấu hình mới", "GiamDocKD", true)]));
         using (Principal.Change(await PrincipalAsync("giamdoc", "TruongPhongKD")))
         {
-            await Assert.ThrowsAsync<AbpAuthorizationException>(() => programs.ApproveAsync(draft.Id, decision));
-            await Assert.ThrowsAsync<AbpAuthorizationException>(() => programs.RecallAsync(draft.Id, Version(submitted)));
+            // Màn dịch mã lỗi thành lời; không có mã thì chỉ hiện «lỗi nội bộ».
+            var refused = await Assert.ThrowsAsync<AbpAuthorizationException>(() => programs.ApproveAsync(draft.Id, decision));
+            Assert.Equal(PromotionErrorCodes.ApprovalNotAllowed, refused.Code);
+            var recall = await Assert.ThrowsAsync<AbpAuthorizationException>(() => programs.RecallAsync(draft.Id, Version(submitted)));
+            Assert.Equal(PromotionErrorCodes.ApprovalRecallNotAllowed, recall.Code);
+            // Đúng câu mà màn hiện (PromotionUiComponent đưa lỗi qua cùng bộ chuyển này).
+            var converter = GetRequiredService<IExceptionToErrorInfoConverter>();
+            using (CultureHelper.Use("vi"))
+            {
+                Assert.Contains("không còn quyền duyệt", converter.Convert(refused, _ => { }).Message);
+                Assert.Contains("thu hồi", converter.Convert(recall, _ => { }).Message);
+            }
+            using (CultureHelper.Use("en"))
+                Assert.Contains("no longer allowed to approve", converter.Convert(refused, _ => { }).Message);
         }
 
         PromotionDto advanced;

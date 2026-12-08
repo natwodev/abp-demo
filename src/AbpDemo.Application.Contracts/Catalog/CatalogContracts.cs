@@ -19,9 +19,18 @@ public interface IOrderTypeAppService : IApplicationService
     Task<OrderTypeDto> CreateAsync(SaveOrderTypeDto input);
     Task<OrderTypeDto> UpdateAsync(Guid id, SaveOrderTypeDto input);
     Task DeleteAsync(Guid id);
+    /// <summary>Bộ đánh số để chọn cho loại đơn; người sửa loại đơn không cần quyền xem màn bộ đánh số.</summary>
+    Task<IReadOnlyList<NumberingOptionDto>> GetNumberingsAsync();
 }
 
-public sealed record OrderTypeDto(Guid Id, string Code, string Name, bool ApplyPromotion, bool IsDefault, bool IsActive);
+public sealed record OrderTypeDto(Guid Id, string Code, string Name, bool ApplyPromotion, bool IsDefault, bool IsActive)
+{
+    public Guid? NumberingSequenceId { get; init; }
+    /// <summary>Mã bộ đánh số đã chọn; trống nghĩa là dùng bộ mặc định.</summary>
+    public string? Numbering { get; init; }
+}
+
+public sealed record NumberingOptionDto(Guid Id, string Code, string Name, bool IsActive);
 
 public sealed class SaveOrderTypeDto
 {
@@ -30,6 +39,7 @@ public sealed class SaveOrderTypeDto
     public bool ApplyPromotion { get; set; } = true;
     public bool IsDefault { get; set; }
     public bool IsActive { get; set; } = true;
+    public Guid? NumberingSequenceId { get; set; }
 }
 
 public interface IDistributorAppService : IApplicationService

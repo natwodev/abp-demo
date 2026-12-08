@@ -52,7 +52,9 @@ public class AbpDemoMenuContributor : IMenuContributor
             .AddItem(new ApplicationMenuItem(AbpDemoMenus.Distributors, l["Menu:Distributors"],
                 "/catalog/distributors", order: 2).RequirePermissions(AbpDemoPermissions.Distributors.Default))
             .AddItem(new ApplicationMenuItem(AbpDemoMenus.Customers, l["Menu:Customers"],
-                "/catalog/customers", order: 3).RequirePermissions(AbpDemoPermissions.Customers.Default)));
+                "/catalog/customers", order: 3).RequirePermissions(AbpDemoPermissions.Customers.Default))
+            .AddItem(new ApplicationMenuItem(AbpDemoMenus.Numberings, l["Menu:Numberings"],
+                "/catalog/numberings", order: 4).RequirePermissions(AbpDemoPermissions.Numberings.Default)));
 
         //Administration
         var administration = context.Menu.GetAdministration();

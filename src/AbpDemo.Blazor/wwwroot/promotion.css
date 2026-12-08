@@ -160,6 +160,11 @@ button.promo-chip:not(:disabled):hover { border-color: var(--promo-accent); }
     font-variant-numeric: tabular-nums;
 }
 
+/* Danh sách CTKM: ngày không bị bẻ đôi, chữ chỉ xuống dòng ở ranh giới từ.
+   Cần !important vì Blazorise đặt lề ô 1.25rem !important, riêng lề đã chiếm nửa bảng ở 1366. */
+.promo-page .table.promo-list :is(th, td) { overflow-wrap: normal; word-break: normal; padding-inline: .45rem !important; }
+.promo-page .table.promo-list td:is(:nth-child(6), :nth-child(7)) { white-space: nowrap; }
+
 .promo-gifts > .promo-fieldset,
 .promo-page .promo-fieldset:has(> .table > tbody > tr[data-test-id="sim-line"]) {
     width: 100%;
@@ -175,10 +180,12 @@ button.promo-chip:not(:disabled):hover { border-color: var(--promo-accent); }
 
 /* The header widths keep long select options from widening the gift table. */
 .promo-page .promo-gifts .table { table-layout: fixed; min-width: 41rem; }
-.promo-page .promo-gifts .table th:nth-child(2) { width: 16.5%; }
-.promo-page .promo-gifts .table th:is(:nth-child(3), :nth-child(4)) { width: 19%; }
-.promo-page .promo-gifts .table th:nth-child(5) { width: 12.5%; }
-.promo-page .promo-gifts .table th:nth-child(6) { width: 11%; }
+.promo-page .promo-gifts .table th:nth-child(2) { width: 16%; }
+.promo-page .promo-gifts .table th:nth-child(3) { width: 27%; }
+.promo-page .promo-gifts .table th:nth-child(4) { width: 19%; }
+.promo-page .promo-gifts .table th:nth-child(5) { width: 11%; }
+.promo-page .promo-gifts .table th:nth-child(6) { width: 8%; }
+.promo-page .promo-gifts .table :is(th, td) { padding-inline: .3rem !important; }
 .promo-page .promo-gifts .table td:first-child {
     overflow-wrap: normal;
     word-break: normal;
@@ -190,6 +197,35 @@ button.promo-chip:not(:disabled):hover { border-color: var(--promo-accent); }
     background-position: right .35rem center;
 }
 .promo-page .promo-gifts .table select:dir(rtl) { background-position: left .35rem center; }
+.promo-page .promo-gifts .table select { max-width: none; }
+
+/* Khung hẹp (1366) không đủ chỗ cho 6 cột có tên kho dài: mỗi quà thành một nhóm ô có nhãn. */
+.promo-gifts { container: promo-gifts / inline-size; }
+@container promo-gifts (max-width: 64rem) {
+    .promo-page .promo-gifts .table { display: block; min-width: 0; }
+    .promo-page .promo-gifts .table thead { display: none; }
+    .promo-page .promo-gifts .table tbody { display: block; }
+    .promo-page .promo-gifts .table tbody tr {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: .45rem .6rem;
+        align-items: end;
+        padding: .55rem 0;
+        border-top: 1px solid var(--promo-border);
+    }
+    .promo-page .promo-gifts .table tbody td { display: block; border: 0; padding: 0 !important; }
+    .promo-page .promo-gifts .table tbody td:first-child { grid-column: 1 / -1; font-weight: 650; }
+    .promo-page .promo-gifts .table tbody td:last-child { grid-column: 1 / -1; justify-self: end; }
+    .promo-page .promo-gifts .table tbody td[data-label]::before {
+        content: attr(data-label);
+        display: block;
+        margin-bottom: .2rem;
+        font-size: .76rem;
+        font-weight: 600;
+        color: var(--promo-muted);
+    }
+    .promo-page .promo-gifts .table tbody input { max-width: none; }
+}
 
 .promo-page tr[data-test-id="sim-line"] td:nth-child(2) select { min-width: 17rem; max-width: none; }
 .promo-page tr[data-test-id="sim-line"] td:nth-child(3) select { min-width: 11rem; }
@@ -374,6 +410,12 @@ button.promo-chip:not(:disabled):hover { border-color: var(--promo-accent); }
 .promo-page .catalog-grid .catalog-actions { white-space: nowrap; width: 1%; text-align: end; }
 .promo-page .catalog-actions .btn + .btn { margin-inline-start: .35rem; }
 .promo-page .catalog-customers { min-width: 52rem; }
+.promo-page .catalog-numberings { min-width: 46rem; }
+.catalog-nowrap { white-space: nowrap; }
+.promo-dialog-fields label > small { display: block; margin-top: .2rem; font-weight: 400; }
+.promo-dialog-fields label > select { margin-top: .25rem; }
+.promo-dialog-fields .alert { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.catalog-counters { max-height: 12rem; overflow: auto; margin-top: .35rem; }
 .promo-dialog-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem .8rem; min-width: 0; border: 0; padding: 0; margin: 0; }
 .promo-dialog-fields > * { min-width: 0; margin: 0; }
 .promo-dialog-fields :is(label, .promo-dialog-field > span) { font-size: .84rem; font-weight: 550; }

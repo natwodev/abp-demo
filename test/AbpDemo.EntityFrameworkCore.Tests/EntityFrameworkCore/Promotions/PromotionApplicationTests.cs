@@ -179,7 +179,7 @@ public partial class PromotionApplicationTests : AbpDemoEntityFrameworkCoreTestB
         Assert.Equal(initial, await ResourcesAsync("NS-QUA", "KHO-BAC"));
 
         var saved = await orders.CreateAsync(input);
-        Assert.Matches("^SO-20261207-[0-9A-F]{10}$", saved.Header.OrderNo);
+        Assert.Equal("SO-2612-00001", saved.Header.OrderNo);
         Assert.Equal("Thùng", Assert.Single(saved.Lines, line => !line.IsFreeItem).UomName);
         Assert.Equal(2, saved.Discounts.Count);
         Assert.All(saved.Discounts, benefit =>
@@ -199,8 +199,7 @@ public partial class PromotionApplicationTests : AbpDemoEntityFrameworkCoreTestB
         await orders.CancelAsync(saved.Header.Id);
         Assert.Equal(initial, await ResourcesAsync("NS-QUA", "KHO-BAC"));
         var second = await orders.CreateAsync(input);
-        Assert.Matches("^SO-20261207-[0-9A-F]{10}$", second.Header.OrderNo);
-        Assert.NotEqual(saved.Header.OrderNo, second.Header.OrderNo);
+        Assert.Equal("SO-2612-00002", second.Header.OrderNo);
         Assert.Equal(second.Header.Id, Assert.Single((await orders.GetListAsync(new() { Search = second.Header.OrderNo })).Items).Id);
     }
 

@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Threading.Tasks;
 using AbpDemo.Catalog;
+using AbpDemo.Numbering;
 using AbpDemo.Permissions;
 using AbpDemo.Promotions;
 using Microsoft.AspNetCore.Authorization;
@@ -73,15 +74,21 @@ public partial class SalesOrderAppService
     public virtual async Task<SalesOrderDetailDto> SaveDraftAsync(Guid id, SalesOrderWriteInput input)
     {
         using var operation = BeginOrderWrite();
+        // Đơn chưa lưu lần nào không có tem phiên bản; chỉ nó mới cần cấp số.
+        if (input.ConcurrencyStamp is null)
+            await numbering.LockAsync();
         var existing = await LoadWritableDraftAsync(id, input.ConcurrencyStamp);
         var context = await LoadEditorAsync(input.Preview);
         // Đơn nháp đã mang loại này từ trước vẫn lưu được; chỉ chặn khi lập mới hoặc đổi sang loại đã ngừng dùng.
         if (existing is null || existing.OrderTypeId != context.OrderType?.Id)
             EnsureTypeActive(context.OrderType);
         var result = Calculate(context);
-        var order = await StoreDraftAsync(id, existing, input.Preview.Order, context, result, operation);
+        var number = existing is null
+            ? await IssueOrderNoAsync(context.OrderType, context.Customer.CompanyId, input.Preview.Order.OrderDate) : null;
+        var order = existing ?? new SalesOrder(id) { OrderNo = number!.Text };
+        await StoreDraftAsync(order, existing is null, input.Preview.Order, context, result, operation);
         await operation.SaveChangesAsync();
-        var detail = await DetailAsync(order);
+        var detail = WithWarning(await DetailAsync(order), number);
         await operation.CompleteAsync();
         return detail;
     }
@@ -90,6 +97,8 @@ public partial class SalesOrderAppService
     public virtual async Task<SalesOrderConfirmationDto> ConfirmOrderAsync(Guid id, SalesOrderWriteInput input)
     {
         using var operation = BeginOrderWrite();
+        if (input.ConcurrencyStamp is null)
+            await numbering.LockAsync();
         var existing = await Repository<SalesOrder>().FindAsync(id);
         if (existing?.Status == SalesOrderStatus.Confirmed)
         {
@@ -117,7 +126,9 @@ public partial class SalesOrderAppService
             return new(null, review);
         }
 
-        var order = existing ?? new SalesOrder(id) { OrderNo = await NewOrderNoAsync(orderInput.OrderDate) };
+        var number = existing is null
+            ? await IssueOrderNoAsync(context.OrderType, context.Customer.CompanyId, orderInput.OrderDate) : null;
+        var order = existing ?? new SalesOrder(id) { OrderNo = number!.Text };
         result = await ExplainAsync(result, context.Resources);
         SetHeader(order, orderInput, context, result, SalesOrderStatus.Confirmed);
         order.GiftSelectionsJson = null;
@@ -126,7 +137,7 @@ public partial class SalesOrderAppService
         await StoreHeaderAsync(order, existing is null);
         await PersistConfirmationAsync(order.Id, context, result);
         await operation.SaveChangesAsync();
-        var detail = await DetailAsync(order);
+        var detail = WithWarning(await DetailAsync(order), number);
         await operation.CompleteAsync();
         return new(detail, null);
     }
@@ -150,7 +161,9 @@ public partial class SalesOrderAppService
         using var operation = BeginOrderWrite();
         if (id == draftId || draftId == Guid.Empty)
             throw new BusinessException(PromotionErrorCodes.OrderChanged);
+        await numbering.LockAsync();
         var saved = await Repository<SalesOrder>().FindAsync(draftId);
+        IssuedNumber? number = null;
         if (saved is null)
         {
             var source = await Repository<SalesOrder>().GetAsync(id);
@@ -160,10 +173,12 @@ public partial class SalesOrderAppService
                 type = await DefaultTypeAsync();
             var customer = await Repository<Customer>().GetAsync(source.CustomerId);
             var moved = customer.CompanyId != source.CompanyId;
+            // Bản sao là đơn mới nên nhận số mới.
+            number = await IssueOrderNoAsync(type, customer.CompanyId, source.OrderDate);
             // Copy the paid lines even when an item's catalogue entry is now inactive.
             saved = new(draftId)
             {
-                OrderNo = await NewOrderNoAsync(source.OrderDate), CustomerId = source.CustomerId, OrderDate = source.OrderDate,
+                OrderNo = number.Text, CustomerId = source.CustomerId, OrderDate = source.OrderDate,
                 OrderTime = source.OrderTime, PromotionChannelId = source.PromotionChannelId, OrderTypeId = type?.Id,
                 // Khách đã chuyển nhà phân phối thì bản nháp mới theo nhà phân phối hiện tại, bỏ vị trí kho cũ.
                 CompanyId = customer.CompanyId, SalesPersonId = moved ? customer.SalesPersonId : source.SalesPersonId,
@@ -178,7 +193,7 @@ public partial class SalesOrderAppService
             }));
             await operation.SaveChangesAsync();
         }
-        var detail = await DetailAsync(saved);
+        var detail = WithWarning(await DetailAsync(saved), number);
         await operation.CompleteAsync();
         return detail;
     }
@@ -214,23 +229,21 @@ public partial class SalesOrderAppService
             throw new BusinessException(PromotionErrorCodes.OrderChanged);
     }
 
-    private async Task<SalesOrder> StoreDraftAsync(Guid id, SalesOrder? existing, SalesOrderInput input,
+    private async Task StoreDraftAsync(SalesOrder order, bool isNew, SalesOrderInput input,
         CalculationContext context, EngineResult result, IUnitOfWork operation)
     {
-        var order = existing ?? new SalesOrder(id) { OrderNo = await NewOrderNoAsync(input.OrderDate) };
         SetHeader(order, input, context, result, SalesOrderStatus.Draft);
         order.GiftSelectionsJson = JsonSerializer.Serialize(result.GiftGroups.Where(x => !x.Pending && x.Options.Any(y => y.CanSelect))
             .Select(x => new SalesOrderGiftSelectionDto(x.Key.BreakId, x.Key.LineIdx, x.Selected)), PromotionRules.Json);
-        if (existing is not null)
+        if (!isNew)
             await ReplaceDraftLinesAsync(order.Id, operation);
-        await StoreHeaderAsync(order, existing is null);
+        await StoreHeaderAsync(order, isNew);
         await Repository<SalesOrderLine>().InsertManyAsync(context.Order.Lines.Select(x => new SalesOrderLine(GuidGenerator.Create())
         {
-            SalesOrderId = id, Idx = x.Idx, ProductId = x.Product.Id, UomId = x.UomId,
+            SalesOrderId = order.Id, Idx = x.Idx, ProductId = x.Product.Id, UomId = x.UomId,
             Quantity = x.Quantity, UnitPrice = x.UnitPrice, Amount = x.Amount,
             DiscountAmount = result.LineDiscounts.GetValueOrDefault(x.Idx)
         }));
-        return order;
     }
 
     private async Task ReplaceDraftLinesAsync(Guid id, IUnitOfWork operation)

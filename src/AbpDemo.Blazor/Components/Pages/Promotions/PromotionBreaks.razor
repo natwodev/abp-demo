@@ -82,16 +82,16 @@
                                         var product = Products.FirstOrDefault(x => x.Id == gift.ProductId);
                                         <tr data-test-id="free-item-row" @key="gift">
                                             <td>@(product is null ? gift.ProductId.ToString() : $"{product.Code} · {product.Name}")</td>
-                                            <td><PromoLookupSelect Items="@(Units.GetValueOrDefault(gift.ProductId) ?? [])" Value="gift.UomId"
+                                            <td data-label="@L["PromoUI:Unit"]"><PromoLookupSelect Items="@(Units.GetValueOrDefault(gift.ProductId) ?? [])" Value="gift.UomId"
                                                     Label="@L["PromoUI:Unit"]" ValueChanged="value => SetUnitAsync(gift, value)" /></td>
-                                            <td><PromoLookupSelect Items="@(Warehouses.GetValueOrDefault(gift.ProductId) ?? [])" Value="gift.WarehouseId"
+                                            <td data-label="@L["PromoUI:Warehouse"]"><PromoLookupSelect Items="@(Warehouses.GetValueOrDefault(gift.ProductId) ?? [])" Value="gift.WarehouseId"
                                                     Label="@L["PromoUI:Warehouse"]" Placeholder="PromoUI:Automatic"
                                                     ValueChanged="value => ChangeWarehouseAsync(gift, value)" /></td>
-                                            <td><PromoLookupSelect Items="@(gift.WarehouseId is { } warehouse ? Locations.GetValueOrDefault(warehouse) ?? [] : [])"
+                                            <td data-label="@L["PromoUI:Location"]"><PromoLookupSelect Items="@(gift.WarehouseId is { } warehouse ? Locations.GetValueOrDefault(warehouse) ?? [] : [])"
                                                     Value="gift.WarehouseLocationId" Disabled="@(!gift.WarehouseId.HasValue)"
                                                     Label="@L["PromoUI:Location"]" Placeholder="PromoUI:None"
                                                     ValueChanged="value => SetLocationAsync(gift, value)" /></td>
-                                            <td><PromoNumberInput TValue="decimal" aria-label="@L["PromoUI:Quantity"]" min="0.0001"
+                                            <td data-label="@L["PromoUI:Quantity"]"><PromoNumberInput TValue="decimal" aria-label="@L["PromoUI:Quantity"]" min="0.0001"
                                                     step="0.0001" @bind-Value="gift.Quantity" @bind-Value:after="ChangedAsync" /></td>
                                             <td><button class="btn btn-outline-danger btn-sm" type="button"
                                                         @onclick="() => RemoveGiftAsync(tier, gift)">@L["PromoUI:Remove"]</button></td>

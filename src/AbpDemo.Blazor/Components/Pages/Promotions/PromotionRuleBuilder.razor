@@ -202,7 +202,7 @@
                 ? date.ToString("d", CultureInfo.CurrentCulture)
                 : null;
 
-        return TimeOnly.TryParseExact(code, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var time)
+        return PromotionRules.TryParseTime(code, out var time)
             ? time.ToString("HH:mm", CultureInfo.CurrentCulture)
             : null;
     }

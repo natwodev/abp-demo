@@ -1,0 +1,201 @@
+@page "/catalog/numberings"
+@attribute [Authorize(AbpDemoPermissions.Numberings.Default)]
+@inherits CatalogPage<NumberingDto, SaveNumberingDto>
+@inject INumberingAppService Numberings
+
+<CatalogScreen Page="this" Title="@L["Menu:Numberings"]" NewTitle="@L["NumberingUI:New"]"
+               EditTitle="@L["NumberingUI:Edit"]" Columns="7" GridClass="catalog-numberings">
+    <Head>
+        <th scope="col">@L["PromoUI:Code"]</th><th scope="col">@L["PromoUI:Name"]</th>
+        <th scope="col">@L["NumberingUI:Template"]</th><th scope="col">@L["NumberingUI:Reset"]</th>
+        <th scope="col">@L["NumberingUI:NextNumber"]</th><th scope="col">@L["CatalogUI:IsActive"]</th>
+    </Head>
+    <Rows>
+        @foreach (var item in Items)
+        {
+            <tr @key="item.Id" data-test-id="catalog-row">
+                <th scope="row">@item.Code</th><td>@item.Name</td>
+                <td>
+                    <span class="catalog-nowrap">@(item.Template.Length == 0 ? "—" : item.Template)</span>
+                    <span class="promo-muted catalog-nowrap">· @L["NumberingUI:DigitCount", item.Digits]</span>
+                </td>
+                <td>@Label(item.Reset)</td>
+                <td data-test-id="numbering-next">
+                    <span class="catalog-nowrap">@(item.NextNumber ?? L["NumberingUI:Exhausted"].Value)</span>
+                    @if (item.NextNumber is not null && item.NearlyExhausted)
+                    {
+                        <span class="promo-status promo-status-Open">@L["NumberingUI:NearlyExhausted"]</span>
+                    }
+                </td>
+                <td>@L[item.IsActive ? "CatalogUI:Yes" : "CatalogUI:No"]</td>
+                <td class="catalog-actions">
+                    @if (CanUpdate)
+                    {
+                        <button type="button" class="btn btn-outline-primary btn-sm" disabled="@Busy" data-test-id="catalog-edit"
+                                @onclick="() => EditRowAsync(item)">@L["CatalogUI:Edit"]</button>
+                    }
+                    else
+                    {
+                        <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@Busy" data-test-id="catalog-edit"
+                                @onclick="() => EditRowAsync(item)">@L["PromoUI:ViewDetails"]</button>
+                    }
+                    @if (CanDelete)
+                    {
+                        <button type="button" class="btn btn-outline-danger btn-sm" disabled="@Busy" data-test-id="catalog-delete"
+                                @onclick="() => DeleteAsync(item.Id, item.Name)">@L["CatalogUI:Delete"]</button>
+                    }
+                </td>
+            </tr>
+        }
+    </Rows>
+    <Fields>
+        @if (Draft is { } draft)
+        {
+            <label>@L["PromoUI:Code"] *
+                <input class="form-control form-control-sm text-uppercase" maxlength="@NumberingFormat.MaxCodeLength" required
+                       data-test-id="catalog-code" @bind="draft.Code" @bind:event="oninput" />
+            </label>
+            <label>@L["PromoUI:Name"] *
+                <input class="form-control form-control-sm" maxlength="@NumberingFormat.MaxNameLength" required
+                       data-test-id="catalog-name" @bind="draft.Name" @bind:event="oninput" />
+            </label>
+            <label class="promo-dialog-wide">@L["NumberingUI:Template"]
+                <input class="form-control form-control-sm text-uppercase" maxlength="@NumberingFormat.MaxTemplateLength"
+                       placeholder="SO-{YY}{MM}-" data-test-id="numbering-template" @bind="draft.Template" @bind:event="oninput" />
+                <small class="promo-muted">@L["NumberingUI:TemplateHint"]</small>
+            </label>
+            <label>@L["NumberingUI:Digits"] *
+                <input type="number" min="@NumberingFormat.MinDigits" max="@NumberingFormat.MaxDigits" class="form-control form-control-sm"
+                       required data-test-id="numbering-digits" @bind="draft.Digits" @bind:event="oninput" />
+            </label>
+            <label>@L["NumberingUI:Reset"]
+                <select class="form-select form-select-sm" data-test-id="numbering-reset" @bind="draft.Reset">
+                    @foreach (var reset in Enum.GetValues<NumberingReset>())
+                    {
+                        <option value="@reset">@Label(reset)</option>
+                    }
+                </select>
+            </label>
+            <label>@L["NumberingUI:StartNumber"] *
+                <input type="number" min="1" class="form-control form-control-sm" required data-test-id="numbering-start"
+                       @bind="draft.StartNumber" @bind:event="oninput" />
+            </label>
+            <label>@L["NumberingUI:Step"] *
+                <input type="number" min="1" class="form-control form-control-sm" required data-test-id="numbering-step"
+                       @bind="draft.Step" @bind:event="oninput" />
+            </label>
+            <label class="promo-dialog-wide">@L["NumberingUI:WarningNumber"]
+                <input type="number" min="1" class="form-control form-control-sm" data-test-id="numbering-warning"
+                       @bind="draft.WarningNumber" @bind:event="oninput" />
+                <small class="promo-muted">@L["NumberingUI:WarningHint"]</small>
+            </label>
+            <label class="promo-check promo-dialog-wide">
+                <input type="checkbox" class="form-check-input" data-test-id="numbering-per-distributor" @bind="draft.PerDistributor" />
+                @L["NumberingUI:PerDistributor"]
+            </label>
+            <label class="promo-check promo-dialog-wide">
+                <input type="checkbox" class="form-check-input" data-test-id="numbering-active" @bind="draft.IsActive" />
+                @L["CatalogUI:IsActive"]
+            </label>
+            var preview = Preview(draft);
+            <p class="alert @(preview.Valid ? "alert-info" : "alert-warning") promo-dialog-wide" role="status"
+               data-test-id="numbering-preview">@preview.Text</p>
+            @if (!IsNew)
+            {
+                <div class="promo-dialog-wide" data-test-id="numbering-counters">
+                    <strong>@L["NumberingUI:Counters"]</strong>
+                    @if (State is not { Counters.Count: > 0 })
+                    {
+                        <p class="promo-muted">@L["NumberingUI:NoCounters"]</p>
+                    }
+                    else
+                    {
+                        <div class="catalog-counters">
+                            <table class="table table-sm">
+                                <thead><tr>
+                                    <th scope="col">@L["NumberingUI:Period"]</th><th scope="col">@L["SO:Distributor"]</th>
+                                    <th scope="col" class="text-end">@L["NumberingUI:LastNumber"]</th>
+                                </tr></thead>
+                                <tbody>
+                                    @foreach (var counter in State.Counters)
+                                    {
+                                        <tr data-test-id="numbering-counter">
+                                            <td>@PeriodText(counter.PeriodKey)</td><td>@(counter.Distributor ?? "—")</td>
+                                            <td class="text-end">@counter.LastNumber</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                </div>
+            }
+        }
+    </Fields>
+</CatalogScreen>
+
+@code {
+    private NumberingStateDto? State { get; set; }
+
+    protected override string Permission => AbpDemoPermissions.Numberings.Default;
+    protected override async Task PrepareAsync() => State = await Numberings.GetStateAsync(Guid.Empty);
+    protected override Task<PagedResultDto<NumberingDto>> FetchAsync(CatalogListInput input) => Numberings.GetListAsync(input);
+    protected override SaveNumberingDto NewDraft()
+    {
+        // Bộ mới chưa cấp số nào.
+        State = State is { } state ? state with { Counters = [] } : null;
+        return new() { Reset = NumberingReset.Month, Template = "{YY}{MM}-" };
+    }
+    protected override SaveNumberingDto DraftOf(NumberingDto item) => new()
+    {
+        Code = item.Code, Name = item.Name, Template = item.Template, Digits = item.Digits, StartNumber = item.StartNumber,
+        Step = item.Step, Reset = item.Reset, PerDistributor = item.PerDistributor, WarningNumber = item.WarningNumber,
+        IsActive = item.IsActive
+    };
+    protected override Task StoreAsync(Guid? id, SaveNumberingDto draft) =>
+        id is { } key ? Numberings.UpdateAsync(key, draft) : Numberings.CreateAsync(draft);
+    protected override Task RemoveAsync(Guid id) => Numberings.DeleteAsync(id);
+
+    private async Task EditRowAsync(NumberingDto item)
+    {
+        var loaded = false;
+        await RunAsync(async () =>
+        {
+            State = await Numberings.GetStateAsync(item.Id);
+            loaded = true;
+        });
+        if (loaded)
+            Edit(item.Id, item);
+    }
+
+    // Dựng ngay trên màn theo đúng luật của máy chủ, nên đổi theo từng phím gõ.
+    private (bool Valid, string Text) Preview(SaveNumberingDto draft)
+    {
+        var template = NumberingFormat.NormalizeTemplate(draft.Template);
+        if (NumberingFormat.Validate(template, draft.Digits, draft.StartNumber, draft.Step, draft.WarningNumber,
+                draft.Reset, draft.PerDistributor) is { } issue)
+        {
+            var message = L[issue.Code].Value;
+            return (false, issue.Value is null ? message : message.Replace("{" + issue.Key + "}", issue.Value.ToString()));
+        }
+        if (State is not { } state)
+            return (false, L["PromoUI:Loading"]);
+
+        var scope = draft.PerDistributor ? state.SampleDistributorId.ToString("N") : "";
+        var period = NumberingFormat.PeriodKey(draft.Reset, state.Today);
+        var last = state.Counters.FirstOrDefault(x => x.ScopeKey == scope && x.PeriodKey == period)?.LastNumber;
+        var next = last is { } value ? value + draft.Step : draft.StartNumber;
+        return next > NumberingFormat.MaxNumber(draft.Digits)
+            ? (false, L["NumberingUI:Exhausted"])
+            : (true, L["NumberingUI:Next",
+                NumberingFormat.Format(template, draft.Digits, next, state.Today, state.SampleDistributorCode)]);
+    }
+
+    private string PeriodText(string key) => key.Length switch
+    {
+        4 => key,
+        6 => $"{key[4..]}/{key[..4]}",
+        8 => $"{key[6..]}/{key[4..6]}/{key[..4]}",
+        _ => L["NumberingUI:AllTime"]
+    };
+}

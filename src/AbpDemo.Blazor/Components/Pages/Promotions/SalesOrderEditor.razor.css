@@ -15,12 +15,19 @@
 .so-note { grid-column: 1 / -1; }
 .so-line-grid {
     display: grid;
-    grid-template-columns: minmax(9rem, 2fr) minmax(6rem, 1.12fr) minmax(4rem, .75fr) minmax(5rem, 1fr)
+    grid-template-columns: minmax(9rem, 2fr) minmax(8.2rem, 1.25fr) minmax(4rem, .75fr) minmax(5rem, 1fr)
         minmax(6rem, 1fr) minmax(3.6rem, .8fr) auto;
     gap: .45rem;
     align-items: center;
 }
 .so-line-grid > * { min-width: 0; }
+/* Lề mặc định của giao diện quá rộng cho lưới 7 cột, làm chữ trong ô bị cắt. */
+.so-line-grid ::deep .form-control { padding-inline: .45rem; }
+.so-line-grid ::deep select.form-select { padding-inline: .45rem 1.5rem; background-position: right .4rem center; }
+/* Nút tăng/giảm của ô số chiếm chỗ chữ số (giá 240000 hiện thành «24000(» ở 1366); số lượng, đơn giá gõ trực tiếp. */
+.so-line-grid ::deep input[type=number] { appearance: textfield; -moz-appearance: textfield; }
+.so-line-grid ::deep input[type=number]::-webkit-inner-spin-button,
+.so-line-grid ::deep input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; display: none; margin: 0; }
 .so-line { border-top: 1px solid var(--promo-border); padding: .5rem 0; }
 .so-line:last-child { padding-bottom: 0; }
 .so-line-headers { color: var(--promo-muted); font-size: .78rem; font-weight: 650; margin: .5rem 0 .25rem; }
@@ -54,8 +61,9 @@
 }
 @media (min-width: 1250px) and (max-width: 1450px) {
     .so-line-grid {
-        grid-template-columns: minmax(6.5rem, 1.8fr) minmax(4.6rem, 1fr) minmax(3.4rem, .7fr) minmax(4.4rem, .85fr)
-            minmax(5.6rem, .85fr) minmax(3.15rem, .65fr) auto;
+        gap: .35rem;
+        grid-template-columns: minmax(6.5rem, 2fr) minmax(8.2rem, 1.2fr) minmax(3.2rem, .5fr) minmax(5.7rem, .9fr)
+            minmax(5rem, .8fr) minmax(3.6rem, .5fr) auto;
     }
 }
 @container sales-lines (max-width: 36rem) {

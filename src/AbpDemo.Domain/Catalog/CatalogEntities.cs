@@ -14,6 +14,8 @@ public class OrderType(Guid id) : Entity<Guid>(id)
     public bool ApplyPromotion { get; set; } = true;
     public bool IsDefault { get; set; }
     public bool IsActive { get; set; } = true;
+    /// <summary>Bộ đánh số của đơn thuộc loại này; trống thì dùng bộ mặc định «DH».</summary>
+    public Guid? NumberingSequenceId { get; set; }
 }
 
 public class UnitOfMeasure(Guid id) : Entity<Guid>(id)

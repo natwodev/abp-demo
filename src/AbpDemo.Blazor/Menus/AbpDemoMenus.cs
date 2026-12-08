@@ -16,5 +16,6 @@ public class AbpDemoMenus
     public const string OrderTypes = Catalog + ".OrderTypes";
     public const string Distributors = Catalog + ".Distributors";
     public const string Customers = Catalog + ".Customers";
+    public const string Numberings = Catalog + ".Numberings";
 
 }

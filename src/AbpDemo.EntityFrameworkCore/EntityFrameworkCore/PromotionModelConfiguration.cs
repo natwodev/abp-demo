@@ -1,4 +1,5 @@
 using AbpDemo.Catalog;
+using AbpDemo.Numbering;
 using AbpDemo.Promotions;
 using AbpDemo.Sales;
 using Microsoft.EntityFrameworkCore;
@@ -12,8 +13,26 @@ internal static class PromotionModelConfiguration
 {
     public static void ConfigurePromotions(this ModelBuilder builder)
     {
+        Table<NumberingSequence>(builder, "NumberingSequence", b =>
+        {
+            b.Property(x => x.Code).HasMaxLength(NumberingFormat.MaxCodeLength).IsRequired();
+            b.Property(x => x.Name).HasMaxLength(NumberingFormat.MaxNameLength).IsRequired();
+            b.Property(x => x.Template).HasMaxLength(NumberingFormat.MaxTemplateLength).IsRequired();
+            b.Property(x => x.Reset).HasConversion<string>().HasMaxLength(8);
+            b.HasIndex(x => x.Code).IsUnique();
+        });
+
+        Table<NumberingCounter>(builder, "NumberingCounter", b =>
+        {
+            b.Property(x => x.ScopeKey).HasMaxLength(64).IsRequired();
+            b.Property(x => x.PeriodKey).HasMaxLength(8).IsRequired();
+            b.HasIndex(x => new { x.NumberingSequenceId, x.ScopeKey, x.PeriodKey }).IsUnique();
+            b.HasOne<NumberingSequence>().WithMany().HasForeignKey(x => x.NumberingSequenceId).OnDelete(DeleteBehavior.Restrict);
+        });
+
         Table<OrderType>(builder, "OrderType", b =>
         {
+            b.HasOne<NumberingSequence>().WithMany().HasForeignKey(x => x.NumberingSequenceId).OnDelete(DeleteBehavior.Restrict);
             b.Property(x => x.Code).HasMaxLength(OrderType.MaxCodeLength).IsRequired();
             b.Property(x => x.Name).HasMaxLength(OrderType.MaxNameLength).IsRequired();
             b.HasIndex(x => x.Code).IsUnique();
@@ -327,7 +346,7 @@ internal static class PromotionModelConfiguration
 
         Table<SalesOrder>(builder, "SalesOrder", b =>
         {
-            b.Property(x => x.OrderNo).HasMaxLength(40);
+            b.Property(x => x.OrderNo).HasMaxLength(NumberingFormat.MaxNumberLength);
             b.HasIndex(x => x.OrderNo).IsUnique();
             b.HasIndex(x => new { x.CustomerId, x.Status });
             b.HasOne<Customer>().WithMany().HasForeignKey(x => x.CustomerId).OnDelete(DeleteBehavior.Restrict);

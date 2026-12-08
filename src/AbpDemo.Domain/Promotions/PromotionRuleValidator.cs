@@ -104,8 +104,7 @@ public class PromotionRuleValidator : DomainService
     private static bool IsDate(string? code, out DateOnly value) =>
         DateOnly.TryParseExact(code, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out value);
 
-    private static bool IsTime(string? code, out TimeOnly value) =>
-        TimeOnly.TryParseExact(code, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out value);
+    private static bool IsTime(string? code, out TimeOnly value) => PromotionRules.TryParseTime(code, out value);
 
     internal static bool TryTimes(IReadOnlyList<RuleValue?> values, out TimeOnly from, out TimeOnly to)
     {

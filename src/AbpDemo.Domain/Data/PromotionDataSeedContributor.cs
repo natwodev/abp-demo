@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
 using AbpDemo.Catalog;
+using AbpDemo.Numbering;
 using AbpDemo.Promotions;
 using AbpDemo.Settings;
 using Volo.Abp.SettingManagement;
@@ -30,6 +31,9 @@ public class PromotionDataSeedContributor(IServiceProvider services, IUnitOfWork
             return;
 
         await SeedOrderTypesAsync();
+        // Lưu trước để bước gán bộ đánh số thấy các loại đơn vừa tạo.
+        await unitOfWork.Current!.SaveChangesAsync();
+        await SeedNumberingsAsync();
         await SeedProductsAsync();
         await SeedDistributionAsync();
         await SeedBudgetsAsync();
@@ -65,6 +69,30 @@ public class PromotionDataSeedContributor(IServiceProvider services, IUnitOfWork
                 { Code = "BH", Name = "Đơn bán hàng", ApplyPromotion = true, IsDefault = true });
             await Insert(new OrderType(Id<OrderType>("MAU"))
                 { Code = "MAU", Name = "Đơn hàng mẫu", ApplyPromotion = false });
+        });
+
+    private Task SeedNumberingsAsync() => SeedOnceAsync(AbpDemoSettingDefinitionProvider.SampleNumberingSeed,
+        () => Task.FromResult(false), async () =>
+        {
+            var sequences = Repo<NumberingSequence>();
+            var types = Repo<OrderType>();
+            foreach (var (code, name, template, digits, typeCode) in new (string, string, string, int, string)[]
+            {
+                (NumberingFormat.DefaultCode, "Đơn bán hàng", "SO-{YY}{MM}-", 5, "BH"),
+                ("MAU", "Đơn hàng mẫu", "MAU-{YY}{MM}-", 4, "MAU")
+            })
+            {
+                var sequence = await sequences.FindAsync(x => x.Code == code)
+                    ?? await sequences.InsertAsync(new(Id<NumberingSequence>(code))
+                    {
+                        Code = code, Name = name, Template = template, Digits = digits, Reset = NumberingReset.Month
+                    }, autoSave: true);
+                if (await types.FindAsync(x => x.Code == typeCode) is { NumberingSequenceId: null } type)
+                {
+                    type.NumberingSequenceId = sequence.Id;
+                    await types.UpdateAsync(type);
+                }
+            }
         });
 
     private async Task SeedProductsAsync()

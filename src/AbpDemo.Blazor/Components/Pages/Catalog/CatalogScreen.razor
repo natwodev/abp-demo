@@ -70,8 +70,11 @@
             <ModalFooter>
                 <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@Page.IsBusy" data-test-id="catalog-cancel"
                         @onclick="EventCallback.Factory.Create(Page, Page.CloseForm)">@L["CatalogUI:Cancel"]</button>
-                <button type="submit" form="catalog-form" class="btn btn-primary btn-sm" disabled="@Page.IsBusy"
-                        data-test-id="catalog-save">@L["PromoUI:Save"]</button>
+                @if (Page.IsNew ? Page.CanCreate : Page.CanUpdate)
+                {
+                    <button type="submit" form="catalog-form" class="btn btn-primary btn-sm" disabled="@Page.IsBusy"
+                            data-test-id="catalog-save">@L["PromoUI:Save"]</button>
+                }
             </ModalFooter>
         </ModalContent>
     </Modal>

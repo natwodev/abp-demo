@@ -54,7 +54,7 @@ public partial class PromotionAppService
         program.EnsurePending();
         var actor = await LiveUserAsync();
         if (actor is null || (actor.Id != program.SubmittedById && !(await RoleNamesAsync(actor)).Contains("admin")))
-            throw new AbpAuthorizationException();
+            throw new AbpAuthorizationException(code: PromotionErrorCodes.ApprovalRecallNotAllowed);
 
         var steps = await CurrentStepsAsync(program);
         var pending = PendingStep(steps);
@@ -81,8 +81,9 @@ public partial class PromotionAppService
         if (input.SubmissionNo != program.SubmissionNo || input.Order != pending.Order)
             throw new BusinessException(PromotionErrorCodes.ApprovalStepChanged);
         var actor = await LiveUserAsync();
+        // Có mã lỗi thì màn hiện đúng lý do thay vì «lỗi nội bộ»; vẫn là lỗi quyền (403).
         if (actor is null || !CanDecide(pending, actor.Id, await RoleNamesAsync(actor)))
-            throw new AbpAuthorizationException();
+            throw new AbpAuthorizationException(code: PromotionErrorCodes.ApprovalNotAllowed);
         var comment = input.Comment?.Trim();
         if ((!approved && string.IsNullOrEmpty(comment)) || comment?.Length > 500)
             throw new BusinessException(PromotionErrorCodes.ApprovalComment);

@@ -1,4 +1,5 @@
 using AbpDemo.Catalog;
+using AbpDemo.Numbering;
 using AbpDemo.Promotions;
 using AbpDemo.Sales;
 using Microsoft.EntityFrameworkCore;
@@ -28,6 +29,8 @@ public class AbpDemoDbContext :
     ITenantManagementDbContext,
     IIdentityDbContext
 {
+    public DbSet<NumberingSequence> NumberingSequences { get; set; }
+    public DbSet<NumberingCounter> NumberingCounters { get; set; }
     public DbSet<OrderType> OrderTypes { get; set; }
     public DbSet<UnitOfMeasure> UnitOfMeasures { get; set; }
     public DbSet<ProductClass> ProductClasses { get; set; }

@@ -78,6 +78,8 @@ public sealed record SalesOrderDetailDto(SalesOrderListItemDto Header, TimeOnly?
     public Guid? OrderTypeId { get; init; }
     /// <summary>Đơn thuộc loại không tính khuyến mãi.</summary>
     public bool PromotionSkipped { get; init; }
+    /// <summary>Lời nhắc sắp hết số, chỉ có ở lượt lưu vừa cấp số đơn.</summary>
+    public string? NumberingWarning { get; init; }
     public IReadOnlyList<SalesOrderGiftSelectionDto> GiftSelections { get; init; } = [];
     public IReadOnlyList<PromotionAppliedDto> Applied { get; init; } = [];
     public IReadOnlyList<PromotionRejectedDto> Rejected { get; init; } = [];

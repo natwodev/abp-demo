@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using AbpDemo.Numbering;
 using AbpDemo.Permissions;
 using AbpDemo.Sales;
 using Microsoft.AspNetCore.Authorization;
@@ -24,8 +26,13 @@ public class OrderTypeAppService : CatalogAppService, IOrderTypeAppService
         }
         var count = await AsyncExecuter.LongCountAsync(query);
         var rows = await AsyncExecuter.ToListAsync(query.OrderBy(x => x.Code).Skip(input.SkipCount).Take(input.MaxResultCount));
-        return new(count, rows.Select(Map).ToList());
+        var numberings = (await Repository<NumberingSequence>().GetListAsync()).ToDictionary(x => x.Id, x => x.Code);
+        return new(count, rows.Select(x => Map(x, x.NumberingSequenceId is { } id ? numberings.GetValueOrDefault(id) : null)).ToList());
     }
+
+    public virtual async Task<IReadOnlyList<NumberingOptionDto>> GetNumberingsAsync() =>
+        (await Repository<NumberingSequence>().GetListAsync()).OrderBy(x => x.Code)
+            .Select(x => new NumberingOptionDto(x.Id, x.Code, x.Name, x.IsActive)).ToList();
 
     [Authorize(AbpDemoPermissions.OrderTypes.Create)]
     [UnitOfWork(true)]
@@ -34,7 +41,7 @@ public class OrderTypeAppService : CatalogAppService, IOrderTypeAppService
         var item = new OrderType(GuidGenerator.Create());
         await ApplyAsync(item, input);
         await Repository<OrderType>().InsertAsync(item, autoSave: true);
-        return Map(item);
+        return await MapAsync(item);
     }
 
     [Authorize(AbpDemoPermissions.OrderTypes.Update)]
@@ -44,7 +51,7 @@ public class OrderTypeAppService : CatalogAppService, IOrderTypeAppService
         var item = await Repository<OrderType>().GetAsync(id);
         await ApplyAsync(item, input);
         await Repository<OrderType>().UpdateAsync(item, autoSave: true);
-        return Map(item);
+        return await MapAsync(item);
     }
 
     [Authorize(AbpDemoPermissions.OrderTypes.Delete)]
@@ -80,6 +87,16 @@ public class OrderTypeAppService : CatalogAppService, IOrderTypeAppService
             await Repository<OrderType>().UpdateAsync(current, autoSave: true);
         }
 
+        // Loại đơn đang mang bộ đã tắt vẫn lưu lại được; chỉ chặn khi chọn mới một bộ đã tắt.
+        if (input.NumberingSequenceId is { } numberingId && numberingId != item.NumberingSequenceId)
+        {
+            var numbering = await Repository<NumberingSequence>().FindAsync(numberingId)
+                ?? throw new BusinessException(NumberingErrorCodes.Missing).WithData("Code", numberingId);
+            if (!numbering.IsActive)
+                throw new BusinessException(NumberingErrorCodes.Inactive).WithData("Name", numbering.Name);
+        }
+        item.NumberingSequenceId = input.NumberingSequenceId;
+
         item.Code = code;
         item.Name = name;
         item.ApplyPromotion = input.ApplyPromotion;
@@ -87,5 +104,12 @@ public class OrderTypeAppService : CatalogAppService, IOrderTypeAppService
         item.IsDefault = isDefault;
     }
 
-    private static OrderTypeDto Map(OrderType x) => new(x.Id, x.Code, x.Name, x.ApplyPromotion, x.IsDefault, x.IsActive);
+    private async Task<OrderTypeDto> MapAsync(OrderType x) => Map(x, x.NumberingSequenceId is { } id
+        ? (await Repository<NumberingSequence>().FindAsync(id))?.Code : null);
+
+    private static OrderTypeDto Map(OrderType x, string? numbering) =>
+        new(x.Id, x.Code, x.Name, x.ApplyPromotion, x.IsDefault, x.IsActive)
+        {
+            NumberingSequenceId = x.NumberingSequenceId, Numbering = numbering
+        };
 }

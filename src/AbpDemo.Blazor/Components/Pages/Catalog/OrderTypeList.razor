@@ -4,11 +4,11 @@
 @inject IOrderTypeAppService OrderTypes
 
 <CatalogScreen Page="this" Title="@L["Menu:OrderTypes"]" NewTitle="@L["CatalogUI:NewOrderType"]"
-               EditTitle="@L["CatalogUI:EditOrderType"]" Columns="6">
+               EditTitle="@L["CatalogUI:EditOrderType"]" Columns="7">
     <Head>
         <th scope="col">@L["PromoUI:Code"]</th><th scope="col">@L["PromoUI:Name"]</th>
         <th scope="col">@L["CatalogUI:ApplyPromotion"]</th><th scope="col">@L["CatalogUI:IsDefault"]</th>
-        <th scope="col">@L["CatalogUI:IsActive"]</th>
+        <th scope="col">@L["CatalogUI:IsActive"]</th><th scope="col">@L["NumberingUI:Numbering"]</th>
     </Head>
     <Rows>
         @foreach (var item in Items)
@@ -19,7 +19,7 @@
                     @if (item.IsDefault) { <span class="promo-status promo-status-PendingApproval">@L["CatalogUI:IsDefault"]</span> }
                     else { <text>—</text> }
                 </td>
-                <td>@YesNo(item.IsActive)</td>
+                <td>@YesNo(item.IsActive)</td><td>@(item.Numbering ?? L["NumberingUI:DefaultNumbering"].Value)</td>
                 <td class="catalog-actions">
                     @if (CanUpdate)
                     {
@@ -46,6 +46,12 @@
                 <input class="form-control form-control-sm" maxlength="128" required data-test-id="catalog-name"
                        @bind="draft.Name" @bind:event="oninput" />
             </label>
+            <div class="promo-dialog-field promo-dialog-wide">
+                <span>@L["NumberingUI:Numbering"]</span>
+                <PromoLookupSelect Items="NumberingOptions" Value="draft.NumberingSequenceId" Label="@L["NumberingUI:Numbering"]"
+                                   Placeholder="NumberingUI:DefaultNumbering" TestId="order-type-numbering"
+                                   ValueChanged="id => draft.NumberingSequenceId = id" />
+            </div>
             <label class="promo-check promo-dialog-wide">
                 <input type="checkbox" class="form-check-input" data-test-id="order-type-promotion" @bind="draft.ApplyPromotion" />
                 @L["CatalogUI:ApplyPromotion"]
@@ -68,8 +74,14 @@
 @code {
     // Loại đang mặc định không bỏ mặc định hay ngừng dùng được; muốn đổi thì đặt loại khác.
     private bool EditingDefault { get; set; }
+    private IReadOnlyList<NumberingOptionDto> Numberings { get; set; } = [];
+    // Bộ đã tắt chỉ còn hiện ở loại đơn đang mang nó.
+    private IReadOnlyList<PromotionLookupDto> NumberingOptions => Numberings
+        .Where(x => x.IsActive || x.Id == Draft?.NumberingSequenceId)
+        .Select(x => new PromotionLookupDto(x.Id, x.Code, x.Name)).ToList();
 
     protected override string Permission => AbpDemoPermissions.OrderTypes.Default;
+    protected override async Task PrepareAsync() => Numberings = await OrderTypes.GetNumberingsAsync();
     protected override Task<PagedResultDto<OrderTypeDto>> FetchAsync(CatalogListInput input) => OrderTypes.GetListAsync(input);
 
     protected override SaveOrderTypeDto NewDraft()
@@ -84,7 +96,7 @@
         return new()
         {
             Code = item.Code, Name = item.Name, ApplyPromotion = item.ApplyPromotion,
-            IsDefault = item.IsDefault, IsActive = item.IsActive
+            IsDefault = item.IsDefault, IsActive = item.IsActive, NumberingSequenceId = item.NumberingSequenceId
         };
     }
 

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Data;
+using System.Data.Common;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -12,6 +13,7 @@ using AbpDemo.Promotions;
 using Microsoft.AspNetCore.Authorization;
 using Volo.Abp;
 using Volo.Abp.Authorization;
+using Volo.Abp.Data;
 using Volo.Abp.Uow;
 
 namespace AbpDemo.Sales;
@@ -94,10 +96,16 @@ public partial class SalesOrderAppService
     }
 
     [Authorize(AbpDemoPermissions.SalesOrders.Confirm)]
-    public virtual async Task<SalesOrderConfirmationDto> ConfirmOrderAsync(Guid id, SalesOrderWriteInput input)
+    public virtual Task<SalesOrderConfirmationDto> ConfirmOrderAsync(Guid id, SalesOrderWriteInput input) =>
+        // Người khác ghi chen lúc đang xác nhận (sửa ngân sách, xác nhận đơn dùng chung quỹ hay quà) thì cơ sở dữ liệu huỷ
+        // giao dịch: đơn vẫn là nháp, chưa trừ gì. Trả kết quả tính lại theo dữ liệu mới để người dùng xem rồi xác nhận lại.
+        ReportingConflictAsync(() => ConfirmDraftAsync(id, input),
+            async failure => IsWriteConflict(failure) ? await ConfirmDraftAsync(id, input, reviewOnly: true) : null);
+
+    private async Task<SalesOrderConfirmationDto> ConfirmDraftAsync(Guid id, SalesOrderWriteInput input, bool reviewOnly = false)
     {
         using var operation = BeginOrderWrite();
-        if (input.ConcurrencyStamp is null)
+        if (input.ConcurrencyStamp is null && !reviewOnly)
             await numbering.LockAsync();
         var existing = await Repository<SalesOrder>().FindAsync(id);
         if (existing?.Status == SalesOrderStatus.Confirmed)
@@ -118,7 +126,7 @@ public partial class SalesOrderAppService
         var result = Calculate(context);
         // Engine lỗi thì không còn nhóm quà để đối chiếu. Người dùng phải đọc cảnh báo ở lần bấm đầu rồi bấm lần hai
         // mới được xác nhận đơn không khuyến mãi, kể cả khi màn hình đã hiện sẵn kết quả lỗi đó.
-        if (result.GiftGroups.Any(x => x.Pending) || (!result.CalculationFailed && !SelectionsMatch(context.Order, result)) ||
+        if (reviewOnly || result.GiftGroups.Any(x => x.Pending) || (!result.CalculationFailed && !SelectionsMatch(context.Order, result)) ||
             input.ReviewToken != ReviewToken(orderInput, context, result, confirming: true))
         {
             var review = await BuildPreviewAsync(context, result, orderInput, confirming: true);
@@ -214,6 +222,11 @@ public partial class SalesOrderAppService
 
     private IUnitOfWork BeginOrderWrite() =>
         unitOfWork.Begin(requiresNew: true, isTransactional: true, isolationLevel: IsolationLevel.Serializable);
+
+    // Cơ sở dữ liệu huỷ giao dịch vì có người ghi chen: không tuần tự hoá được (40001), khoá chết (40P01), tem phiên bản lệch.
+    private static bool IsWriteConflict(Exception? exception) => exception is not null &&
+        (exception is AbpDbConcurrencyException or DbException { SqlState: "40001" or "40P01" } ||
+         IsWriteConflict(exception.InnerException));
 
     private async Task<SalesOrder?> LoadWritableDraftAsync(Guid id, string? stamp)
     {

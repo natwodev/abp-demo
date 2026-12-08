@@ -38,8 +38,7 @@ public class DistributorAppService : CatalogAppService, IDistributorAppService
     public virtual async Task<DistributorDto> CreateAsync(SaveDistributorDto input)
     {
         var item = new Company(GuidGenerator.Create());
-        await ApplyAsync(item, input);
-        await Repository<Company>().InsertAsync(item, autoSave: true);
+        await SaveAsync(item, input, () => Repository<Company>().InsertAsync(item, autoSave: true));
         return Map(item, await TerritoryNamesAsync());
     }
 
@@ -48,8 +47,7 @@ public class DistributorAppService : CatalogAppService, IDistributorAppService
     public virtual async Task<DistributorDto> UpdateAsync(Guid id, SaveDistributorDto input)
     {
         var item = await Repository<Company>().GetAsync(id);
-        await ApplyAsync(item, input);
-        await Repository<Company>().UpdateAsync(item, autoSave: true);
+        await SaveAsync(item, input, () => Repository<Company>().UpdateAsync(item, autoSave: true));
         return Map(item, await TerritoryNamesAsync());
     }
 
@@ -70,11 +68,22 @@ public class DistributorAppService : CatalogAppService, IDistributorAppService
         await Repository<Company>().DeleteAsync(item, autoSave: true);
     }
 
+    // Hai người cùng lưu một mã thì cả hai đều qua bước kiểm tra trùng; chỉ mục duy nhất chặn người sau bằng lỗi
+    // cơ sở dữ liệu thô. Kiểm lại mã để báo «mã đã có».
+    private Task SaveAsync(Company item, SaveDistributorDto input, Func<Task> store) =>
+        ReportingConflictAsync(async () =>
+        {
+            await ApplyAsync(item, input);
+            await store();
+        }, () => EnsureCodeFreeAsync(item.Id, item.Code));
+
+    private Task EnsureCodeFreeAsync(Guid id, string code) =>
+        EnsureCodeFreeAsync<Company>(x => x.Id != id && x.Code.ToUpper() == code, code);
+
     private async Task ApplyAsync(Company item, SaveDistributorDto input)
     {
         var (code, name) = Normalize(input.Code, input.Name);
-        var id = item.Id;
-        await EnsureCodeFreeAsync<Company>(x => x.Id != id && x.Code.ToUpper() == code, code);
+        await EnsureCodeFreeAsync(item.Id, code);
         if (input.TerritoryId is { } territory && !await Repository<Territory>().AnyAsync(x => x.Id == territory))
             throw new EntityNotFoundException(typeof(Territory), territory);
         item.Code = code;

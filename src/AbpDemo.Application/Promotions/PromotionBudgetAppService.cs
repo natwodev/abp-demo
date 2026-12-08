@@ -137,11 +137,11 @@ public partial class PromotionBudgetAppService(IPromotionBudgetWriteLock writeLo
             input.Allocations.Any(x => x is null))
             throw Error("Fields");
         if (input.FromDate == default || input.ToDate < input.FromDate)
-            throw Error("Dates", "FromDate");
+            throw Error("Dates", "From");
         if (input.Total < 0 || !PromotionManager.Fits(input.Total, 4) || input.Total < budget.UsedBudget)
             throw Error("Total", "BudgetTotal");
         if (await Repository<PromotionBudget>().AnyAsync(x => x.Code.ToUpper() == input.Code && x.Id != budget.Id))
-            throw Error("Duplicate", "Code");
+            throw Error("Duplicate", "BudgetCode");
         if ((linked || used || budget.UsedBudget > 0) &&
             (input.ApplyFor != budget.ApplyFor || input.AllocateTo != budget.AllocateTo))
             throw Error("TypeLocked");

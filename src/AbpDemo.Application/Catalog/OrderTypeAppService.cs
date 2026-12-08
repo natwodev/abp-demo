@@ -39,8 +39,7 @@ public class OrderTypeAppService : CatalogAppService, IOrderTypeAppService
     public virtual async Task<OrderTypeDto> CreateAsync(SaveOrderTypeDto input)
     {
         var item = new OrderType(GuidGenerator.Create());
-        await ApplyAsync(item, input);
-        await Repository<OrderType>().InsertAsync(item, autoSave: true);
+        await SaveAsync(item, input, () => Repository<OrderType>().InsertAsync(item, autoSave: true));
         return await MapAsync(item);
     }
 
@@ -49,8 +48,7 @@ public class OrderTypeAppService : CatalogAppService, IOrderTypeAppService
     public virtual async Task<OrderTypeDto> UpdateAsync(Guid id, SaveOrderTypeDto input)
     {
         var item = await Repository<OrderType>().GetAsync(id);
-        await ApplyAsync(item, input);
-        await Repository<OrderType>().UpdateAsync(item, autoSave: true);
+        await SaveAsync(item, input, () => Repository<OrderType>().UpdateAsync(item, autoSave: true));
         return await MapAsync(item);
     }
 
@@ -66,12 +64,35 @@ public class OrderTypeAppService : CatalogAppService, IOrderTypeAppService
         await Repository<OrderType>().DeleteAsync(item, autoSave: true);
     }
 
-    // Trong số loại đang dùng luôn có đúng một loại mặc định.
-    private async Task ApplyAsync(OrderType item, SaveOrderTypeDto input)
+    // Hai người cùng lưu thì cả hai đều qua bước kiểm tra; cơ sở dữ liệu chặn người sau bằng lỗi thô (trùng mã, hoặc
+    // hai loại cùng làm mặc định). Tra lại để báo người đó lý do.
+    private Task SaveAsync(OrderType item, SaveOrderTypeDto input, Func<Task> store)
+    {
+        Guid? seenDefault = null;
+        return ReportingConflictAsync(async () =>
+        {
+            seenDefault = await ApplyAsync(item, input);
+            await store();
+        }, async () =>
+        {
+            await EnsureCodeFreeAsync(item.Id, item.Code);
+            var id = item.Id;
+            // Loại mặc định giờ đã khác loại mình đọc lúc nãy: người khác vừa đổi mặc định trước mình.
+            if (item.IsDefault && await Repository<OrderType>().FindAsync(x => x.IsDefault && x.Id != id) is { } winner &&
+                winner.Id != seenDefault)
+                throw new BusinessException(CatalogErrorCodes.DefaultTypeChanged).WithData("Name", winner.Name);
+        });
+    }
+
+    private Task EnsureCodeFreeAsync(Guid id, string code) =>
+        EnsureCodeFreeAsync<OrderType>(x => x.Id != id && x.Code.ToUpper() == code, code);
+
+    // Trong số loại đang dùng luôn có đúng một loại mặc định. Trả về loại đang mặc định lúc đọc.
+    private async Task<Guid?> ApplyAsync(OrderType item, SaveOrderTypeDto input)
     {
         var (code, name) = Normalize(input.Code, input.Name, OrderType.MaxNameLength);
         var id = item.Id;
-        await EnsureCodeFreeAsync<OrderType>(x => x.Id != id && x.Code.ToUpper() == code, code);
+        await EnsureCodeFreeAsync(id, code);
 
         var current = await Repository<OrderType>().FindAsync(x => x.IsDefault);
         // Chưa có loại mặc định thì loại đang dùng đầu tiên được lưu sẽ nhận vai trò này.
@@ -102,6 +123,7 @@ public class OrderTypeAppService : CatalogAppService, IOrderTypeAppService
         item.ApplyPromotion = input.ApplyPromotion;
         item.IsActive = input.IsActive;
         item.IsDefault = isDefault;
+        return current?.Id;
     }
 
     private async Task<OrderTypeDto> MapAsync(OrderType x) => Map(x, x.NumberingSequenceId is { } id

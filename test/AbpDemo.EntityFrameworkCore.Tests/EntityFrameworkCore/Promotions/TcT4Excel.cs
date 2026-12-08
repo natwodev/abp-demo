@@ -150,6 +150,22 @@ public class TcT4Excel : AbpDemoTestBase<TcT4SerializableTestModule>
     }
 
     [Fact]
+    public async Task Budget_code_column_is_called_budget_code_in_the_template_and_in_import_errors()
+    {
+        using var book = await NewWorkbookAsync(filled: false);
+        Assert.Equal(("Mã ngân sách", "Mã duy nhất, tối đa 32 ký tự"),
+            (book.Worksheet(BudgetSheet).Cell(2, 1).GetString(), book.Worksheet(BudgetSheet).Cell(3, 1).GetString()));
+        FillBudget(book, 4, "T4-COT");
+        FillBudget(book, 5, "t4-cot");
+        FillAllocation(book, 4, "T4-COT", 50);
+
+        var result = await CheckAsync(book);
+
+        Assert.Contains(new PromotionExcelErrorDto(BudgetSheet, 5, "Mã ngân sách", DuplicateInFile), result.Errors);
+        Assert.DoesNotContain(result.Errors, x => x.Column == "Mã chương trình");
+    }
+
+    [Fact]
     public async Task T4_095_Existing_budget_code_rejects_import_and_preserves_description()
     {
         await CreateBudgetAsync("T4-DA-CO", "Gốc");

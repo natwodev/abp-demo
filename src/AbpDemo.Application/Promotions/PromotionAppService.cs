@@ -4,7 +4,6 @@ using System.Linq;
 using System.Threading.Tasks;
 using AbpDemo.Permissions;
 using Microsoft.AspNetCore.Authorization;
-using Microsoft.Extensions.Logging;
 using Volo.Abp;
 using Volo.Abp.Application.Dtos;
 using Volo.Abp.BlobStoring;
@@ -102,41 +101,17 @@ public partial class PromotionAppService(PromotionManager manager, PromotionRule
 
     // Hai người cùng lưu một mã thì cả hai đều qua bước kiểm tra trùng; chỉ mục duy nhất chặn người sau bằng
     // lỗi cơ sở dữ liệu thô. Đổi lỗi đó thành «mã đã tồn tại».
-    private async Task ReportingTakenCodeAsync(IReadOnlyList<PromotionProgram> programs, Func<Task> save)
-    {
-        try
+    private Task ReportingTakenCodeAsync(IReadOnlyList<PromotionProgram> programs, Func<Task> save) =>
+        ReportingConflictAsync(save, async () =>
         {
-            await save();
-        }
-        catch (Exception exception) when (exception is not (BusinessException or OperationCanceledException))
-        {
-            if (await FindTakenCodeAsync(programs) is { } code)
-                throw new BusinessException(PromotionErrorCodes.PromotionCodeExists).WithData("Code", code);
-            throw;
-        }
-    }
-
-    // Giao dịch đang chạy đã hỏng nên phải tra bằng kết nối khác. Tra không được thì để nguyên lỗi ban đầu.
-    private async Task<string?> FindTakenCodeAsync(IReadOnlyList<PromotionProgram> programs)
-    {
-        try
-        {
-            using var check = LazyServiceProvider.LazyGetRequiredService<IUnitOfWorkManager>()
-                .Begin(requiresNew: true, isTransactional: false);
             using var includeDeleted = LazyServiceProvider.LazyGetRequiredService<IDataFilter>().Disable<ISoftDelete>();
             foreach (var program in programs)
             {
                 var (id, code) = (program.Id, program.Code);
                 if (await Repository<PromotionProgram>().AnyAsync(x => x.Code == code && x.Id != id))
-                    return code;
+                    throw new BusinessException(PromotionErrorCodes.PromotionCodeExists).WithData("Code", code);
             }
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException)
-        {
-            Logger.LogWarning(exception, "Could not check whether the promotion code is taken");
-        }
-        return null;
-    }
+        });
 
     [Authorize(AbpDemoPermissions.Promotions.Duplicate)]
     public virtual async Task<PromotionDto> GetDuplicateAsync(Guid id)

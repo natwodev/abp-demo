@@ -145,13 +145,22 @@ button.promo-chip:not(:disabled):hover { border-color: var(--promo-accent); }
 
 .promo-table-wrap { min-width: 0; max-width: 100%; overflow-x: auto; }
 .promo-page .table { width: 100%; font-size: .81rem; margin-bottom: .15rem; }
-.promo-page .table :is(th, td) { vertical-align: middle; overflow-wrap: anywhere; padding: .35rem .4rem; }
+/* Mọi bảng: chữ chỉ xuống dòng ở ranh giới từ. «anywhere» cho phép bảng bóp cột hẹp hơn một từ nên bẻ «Hạng» thành
+   «Hạn / g»; «break-word» giữ cột rộng ít nhất bằng từ dài nhất. Ô rộng tối đa 30rem để một chuỗi liền mạch rất dài
+   (tên 128 ký tự không dấu cách) chỉ tự bẻ trong ô đó, không kéo giãn cả bảng và đẩy cột thao tác ra ngoài. */
+.promo-page .table :is(th, td) {
+    vertical-align: middle;
+    overflow-wrap: break-word;
+    word-break: normal;
+    max-width: 30rem;
+    padding: .35rem .4rem;
+}
 .promo-page .table :is(select, input) { width: 100%; max-width: 16rem; }
 .promo-page .table select { min-width: 5rem; }
 
-/* Bảng dòng hàng: chữ chỉ xuống dòng ở ranh giới từ, số không bao giờ bị cắt đôi; hẹp quá thì cuộn ngang.
+/* Bảng dòng hàng: số không bao giờ bị cắt đôi; hẹp quá thì cuộn ngang.
    Cần !important vì Blazorise đặt lề ô 1.25rem !important, riêng lề đã làm 7 cột tràn khung ở 1366. */
-.promo-page .table.promo-order-lines :is(th, td) { overflow-wrap: normal; word-break: normal; padding-inline: .45rem !important; }
+.promo-page .table.promo-order-lines :is(th, td) { padding-inline: .45rem !important; }
 .promo-page .table.promo-order-lines th { white-space: nowrap; }
 .promo-page .table.promo-order-lines td:nth-child(2) { min-width: 9rem; }
 .promo-page .table.promo-order-lines :is(th, td).promo-num {
@@ -160,9 +169,9 @@ button.promo-chip:not(:disabled):hover { border-color: var(--promo-accent); }
     font-variant-numeric: tabular-nums;
 }
 
-/* Danh sách CTKM: ngày không bị bẻ đôi, chữ chỉ xuống dòng ở ranh giới từ.
+/* Danh sách CTKM: ngày không bị bẻ đôi.
    Cần !important vì Blazorise đặt lề ô 1.25rem !important, riêng lề đã chiếm nửa bảng ở 1366. */
-.promo-page .table.promo-list :is(th, td) { overflow-wrap: normal; word-break: normal; padding-inline: .45rem !important; }
+.promo-page .table.promo-list :is(th, td) { padding-inline: .45rem !important; }
 .promo-page .table.promo-list td:is(:nth-child(6), :nth-child(7)) { white-space: nowrap; }
 
 .promo-gifts > .promo-fieldset,

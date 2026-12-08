@@ -292,9 +292,15 @@
         var each = decimal.Round(total / Draft.Allocations.Count, 4, MidpointRounding.ToZero);
         var remainder = (total - each * Draft.Allocations.Count) / 0.0001m;
         var amounts = Draft.Allocations.Select((_, index) => each + (index < remainder ? 0.0001m : 0m)).ToList();
-        if (Draft.Allocations.Where((row, index) => (Previous(row)?.Used ?? 0) > amounts[index]).Any())
+        // Nêu từng dòng không nhận nổi phần chia: mã dòng, số chia được và số đã dùng.
+        var below = Draft.Allocations.Select((row, index) => (Row: row, Index: index, Used: Previous(row)?.Used ?? 0))
+            .Where(x => x.Used > amounts[x.Index])
+            .Select(x => L["BudgetUI:SplitBelowUsedRow", Targets.FirstOrDefault(t => t.Id == x.Row.TargetId)?.Code ?? $"#{x.Index + 1}",
+                FormatBudget(amounts[x.Index], Draft.ApplyFor), FormatBudget(x.Used, Draft.ApplyFor)].Value)
+            .ToList();
+        if (below.Count > 0)
         {
-            Error = L["BudgetUI:SplitBelowUsed"];
+            Error = L["BudgetUI:SplitBelowUsed", string.Join("; ", below)];
             return;
         }
         for (var i = 0; i < Draft.Allocations.Count; i++)

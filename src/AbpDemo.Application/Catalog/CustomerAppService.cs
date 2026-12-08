@@ -47,8 +47,7 @@ public class CustomerAppService : CatalogAppService, ICustomerAppService
     public virtual async Task<CustomerDto> CreateAsync(SaveCustomerDto input)
     {
         var item = new Customer(GuidGenerator.Create());
-        await ApplyAsync(item, input);
-        await Repository<Customer>().InsertAsync(item, autoSave: true);
+        await SaveAsync(item, input, () => Repository<Customer>().InsertAsync(item, autoSave: true));
         return (await MapAsync([item]))[0];
     }
 
@@ -57,8 +56,7 @@ public class CustomerAppService : CatalogAppService, ICustomerAppService
     public virtual async Task<CustomerDto> UpdateAsync(Guid id, SaveCustomerDto input)
     {
         var item = await Repository<Customer>().GetAsync(id);
-        await ApplyAsync(item, input);
-        await Repository<Customer>().UpdateAsync(item, autoSave: true);
+        await SaveAsync(item, input, () => Repository<Customer>().UpdateAsync(item, autoSave: true));
         return (await MapAsync([item]))[0];
     }
 
@@ -77,11 +75,22 @@ public class CustomerAppService : CatalogAppService, ICustomerAppService
         await Repository<Customer>().DeleteAsync(item, autoSave: true);
     }
 
+    // Hai người cùng lưu một mã thì cả hai đều qua bước kiểm tra trùng; chỉ mục duy nhất chặn người sau bằng lỗi
+    // cơ sở dữ liệu thô. Kiểm lại mã để báo «mã đã có».
+    private Task SaveAsync(Customer item, SaveCustomerDto input, Func<Task> store) =>
+        ReportingConflictAsync(async () =>
+        {
+            await ApplyAsync(item, input);
+            await store();
+        }, () => EnsureCodeFreeAsync(item.Id, item.Code));
+
+    private Task EnsureCodeFreeAsync(Guid id, string code) =>
+        EnsureCodeFreeAsync<Customer>(x => x.Id != id && x.Code.ToUpper() == code, code);
+
     private async Task ApplyAsync(Customer item, SaveCustomerDto input)
     {
         var (code, name) = Normalize(input.Code, input.Name);
-        var id = item.Id;
-        await EnsureCodeFreeAsync<Customer>(x => x.Id != id && x.Code.ToUpper() == code, code);
+        await EnsureCodeFreeAsync(item.Id, code);
 
         var address = input.Address?.Trim();
         if (address?.Length > MaxAddressLength ||

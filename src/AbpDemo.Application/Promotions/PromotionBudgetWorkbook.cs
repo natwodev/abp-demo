@@ -13,7 +13,7 @@ namespace AbpDemo.Promotions;
 internal sealed class PromotionBudgetWorkbook(IStringLocalizer<AbpDemoResource> localizer, PromotionBudgetTargetsDto targets)
 {
     private static readonly Layout Budgets = new("Budgets",
-        ["Code", "Description", "BudgetTarget", "BudgetUnit", "From", "To", "BudgetTotal"]);
+        ["BudgetCode", "Description", "BudgetTarget", "BudgetUnit", "From", "To", "BudgetTotal"]);
     private static readonly Layout Allocations = new("Allocations", ["Budget", "BudgetTargetCode", "BudgetAllocated"]);
     private static readonly Layout History = new("BudgetHistory",
         ["Budget", "BudgetOrder", "BudgetOrderDate", "BudgetCustomer", "BudgetProgram", "BudgetCost", "BudgetOrderStatus"]);
@@ -114,14 +114,14 @@ internal sealed class PromotionBudgetWorkbook(IStringLocalizer<AbpDemoResource> 
             {
                 if (++result.ProgramCount > 200)
                 {
-                    AddIssue(result, Budgets, r.Index, "Code", "BudgetTooMany");
+                    AddIssue(result, Budgets, r.Index, "BudgetCode", "BudgetTooMany");
                     return [];
                 }
                 Process(r, () =>
                 {
-                    var code = r.Required("Code");
+                    var code = r.Required("BudgetCode");
                     if (!declared.Add(code))
-                        throw new WorkbookCellError("Code", "Duplicate");
+                        throw new WorkbookCellError("BudgetCode", "Duplicate");
                     drafts.Add(code, (r.Index, new()
                     {
                         Code = code, Description = r.Required("Description"), AllocateTo = r.Enum<BudgetAllocationTarget>("BudgetTarget"),
@@ -131,7 +131,7 @@ internal sealed class PromotionBudgetWorkbook(IStringLocalizer<AbpDemoResource> 
                 });
             }
             if (result.ProgramCount == 0)
-                AddIssue(result, Budgets, 4, "Code", "BudgetEmpty");
+                AddIssue(result, Budgets, 4, "BudgetCode", "BudgetEmpty");
 
             var companies = targets.Companies.ToDictionary(x => x.Code, StringComparer.OrdinalIgnoreCase);
             var salespeople = targets.Salespeople.ToDictionary(x => x.Code, StringComparer.OrdinalIgnoreCase);
@@ -182,7 +182,7 @@ internal sealed class PromotionBudgetWorkbook(IStringLocalizer<AbpDemoResource> 
             sheet.Cell(3, i + 1).Value = L(i >= layout.Fields.Length || layout == History ? "BudgetReadOnly" : "BudgetHint:" + field);
             var column = sheet.Column(i + 1);
             column.Width = field is "Description" or "BudgetCustomer" or "BudgetProgram" ? 40 : 23;
-            if (field is "Code" or "Budget" or "BudgetTargetCode")
+            if (field is "BudgetCode" or "Budget" or "BudgetTargetCode")
                 column.Style.NumberFormat.Format = "@";
         }
         return sheet;

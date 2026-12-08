@@ -11,4 +11,5 @@ public static class CatalogErrorCodes
     public const string DefaultTypeRequired = Prefix + "OrderTypeDefaultRequired";
     public const string DefaultTypeInactive = Prefix + "OrderTypeDefaultInactive";
     public const string DefaultTypeDelete = Prefix + "OrderTypeDefaultDelete";
+    public const string DefaultTypeChanged = Prefix + "OrderTypeDefaultChanged";
 }

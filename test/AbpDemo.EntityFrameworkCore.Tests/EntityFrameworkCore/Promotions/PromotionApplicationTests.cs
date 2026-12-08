@@ -92,7 +92,8 @@ public partial class PromotionApplicationTests : AbpDemoEntityFrameworkCoreTestB
         Assert.Equal(1_200_000, preview.SubTotal);
         Assert.Equal(150_000, preview.DiscountTotal);
         Assert.Equal(6, Assert.Single(preview.Lines, x => x.IsFreeItem).Quantity);
-        Assert.Contains(preview.Rejected, x => x.Reason == PromotionReason.Expired);
+        // V14: chương trình đã hết hạn so với ngày đơn không còn nằm trong «CTKM bị loại».
+        Assert.DoesNotContain(preview.Rejected, x => x.Reason == PromotionReason.Expired || x.Code == "KM-HET-HAN");
         Assert.Equal(initial, await ResourcesAsync());
         Assert.Equal(0, (await orders.GetListAsync(new())).TotalCount);
 

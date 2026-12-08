@@ -104,13 +104,8 @@ public partial class PromotionAppService(PromotionManager manager, PromotionRule
     private Task ReportingTakenCodeAsync(IReadOnlyList<PromotionProgram> programs, Func<Task> save) =>
         ReportingConflictAsync(save, async () =>
         {
-            using var includeDeleted = LazyServiceProvider.LazyGetRequiredService<IDataFilter>().Disable<ISoftDelete>();
             foreach (var program in programs)
-            {
-                var (id, code) = (program.Id, program.Code);
-                if (await Repository<PromotionProgram>().AnyAsync(x => x.Code == code && x.Id != id))
-                    throw new BusinessException(PromotionErrorCodes.PromotionCodeExists).WithData("Code", code);
-            }
+                await manager.EnsureCodeFreeAsync(program.Code, program.Id);
         });
 
     [Authorize(AbpDemoPermissions.Promotions.Duplicate)]
@@ -152,15 +147,19 @@ public partial class PromotionAppService(PromotionManager manager, PromotionRule
     public virtual async Task DeleteAsync(Guid id, string concurrencyStamp)
     {
         var program = await VersionedAsync(id, concurrencyStamp);
-        program.EnsureEditable();
-        if (!await LazyServiceProvider.LazyGetRequiredService<IPromotionWriteLock>().TryLockEditableAsync(id, concurrencyStamp))
+        program.EnsureDeletable();
+        if (!await LazyServiceProvider.LazyGetRequiredService<IPromotionWriteLock>().TryLockDeletableAsync(id, concurrencyStamp))
             throw new AbpDbConcurrencyException(L[PromotionErrorCodes.PromotionConcurrency]);
-        var images = Repository<PromotionImage>();
-        var blobs = LazyServiceProvider.LazyGetRequiredService<IBlobContainer<PromotionImageContainer>>();
-        var attachments = await images.GetListAsync(x => x.ProgramId == id);
-        foreach (var image in attachments)
-            await blobs.DeleteAsync(image.BlobName);
-        await images.DeleteManyAsync(attachments);
+        // Chương trình đã hủy chỉ được ẩn: giữ ảnh cùng mọi dữ liệu con.
+        if (program.Status.IsEditable())
+        {
+            var images = Repository<PromotionImage>();
+            var blobs = LazyServiceProvider.LazyGetRequiredService<IBlobContainer<PromotionImageContainer>>();
+            var attachments = await images.GetListAsync(x => x.ProgramId == id);
+            foreach (var image in attachments)
+                await blobs.DeleteAsync(image.BlobName);
+            await images.DeleteManyAsync(attachments);
+        }
         await manager.DeleteAsync(program);
     }
 

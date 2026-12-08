@@ -8,6 +8,7 @@ public static class PromotionErrorCodes
     public const string PromotionFields = Prefix + "PromotionFields";
     public const string PromotionDates = Prefix + "PromotionDates";
     public const string PromotionCodeExists = Prefix + "PromotionCodeExists";
+    public const string PromotionCodeDeleted = Prefix + "PromotionCodeDeleted";
     public const string PromotionBreakRequired = Prefix + "PromotionBreakRequired";
     public const string PromotionBreakInvalid = Prefix + "PromotionBreakInvalid";
     public const string PromotionBreakBudget = Prefix + "PromotionBreakBudget";

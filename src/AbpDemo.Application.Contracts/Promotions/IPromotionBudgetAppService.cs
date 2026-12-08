@@ -60,7 +60,11 @@ public sealed record PromotionBudgetAllocationDto(Guid TargetId, string Code, st
 {
     public decimal Remaining => Amount - Used;
 }
-public sealed record PromotionBudgetLinkDto(Guid ProgramId, string Code, string Description, int Tier, string TierDescription);
+public sealed record PromotionBudgetLinkDto(Guid ProgramId, string Code, string Description, int Tier, string TierDescription)
+{
+    /// <summary>Chương trình đã hủy rồi bị xoá: vẫn hiện mã, tên nhưng không còn mở được.</summary>
+    public bool ProgramDeleted { get; init; }
+}
 public sealed record PromotionBudgetUsageDto(string OrderNo, DateOnly Date, string Customer, string ProgramCode,
     string ProgramDescription, decimal Cost, SalesOrderStatus Status);
 public sealed record PromotionBudgetDetailDto(PromotionBudgetItemDto Budget, string ConcurrencyStamp, bool HasUsage,

@@ -322,7 +322,6 @@ public partial class TcT3
     [InlineData("T3-049", PromotionStatus.Completed, false)]
     [InlineData("T3-050", PromotionStatus.Completed, true)]
     [InlineData("T3-051", PromotionStatus.Cancelled, false)]
-    [InlineData("T3-052", PromotionStatus.Cancelled, true)]
     public async Task T3_Locked_program_rejects_update_or_delete(string tc, PromotionStatus status, bool delete)
     {
         using var admin = Principal.Change(await GetPrincipalAsync());
@@ -335,6 +334,16 @@ public partial class TcT3
         Assert.Equal(PromotionErrorCodes.PromotionOpenRequired, error.Code);
         var saved = await Programs.GetAsync(program.Id);
         Assert.Equal((status, originalName), (saved.Status, saved.Description));
+    }
+
+    // V14: chương trình đã hủy xoá được (chỉ ẩn); trước đây T3-052 chờ lỗi PromotionOpenRequired.
+    [Fact]
+    public async Task T3_052_Cancelled_program_can_be_deleted()
+    {
+        using var admin = Principal.Change(await GetPrincipalAsync());
+        var program = await MoveToAsync(await DuplicateComboAsync("T3-052"), PromotionStatus.Cancelled);
+        await Programs.DeleteAsync(program.Id, program.ConcurrencyStamp!);
+        await Assert.ThrowsAsync<Volo.Abp.Domain.Entities.EntityNotFoundException<PromotionProgram>>(() => Programs.GetAsync(program.Id));
     }
 
     private Task SeedApprovalAsync() => GetRequiredService<PromotionApprovalSeedContributor>().SeedAsync(new DataSeedContext());

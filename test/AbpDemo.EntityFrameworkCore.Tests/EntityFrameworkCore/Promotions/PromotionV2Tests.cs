@@ -436,7 +436,8 @@ public class PromotionV2Tests : AbpDemoEntityFrameworkCoreTestBase
         Assert.Equal(discount.Discount, trace.Percent!.Value * trace.BasisAmount / 100);
         Assert.Contains(trace.Percent.Value.ToString("0.##", CultureInfo.CurrentUICulture) + "% × " + FormatMoney(trace.BasisAmount), drinkDiscount.Explanation);
         Assert.Contains(FormatMoney(discount.Discount), drinkDiscount.Explanation);
-        Assert.Contains("30/11/2026", Assert.Single(preview.Rejected, x => x.Reason == PromotionReason.Expired).Explanation);
+        // V14: chương trình hết hạn 30/11/2026 không còn nằm trong «CTKM bị loại» của đơn ngày 07/12/2026.
+        Assert.DoesNotContain(preview.Rejected, x => x.Reason == PromotionReason.Expired || x.Code == "KM-HET-HAN");
         var source = await programs.GetAsync(gift.ProgramId);
         var explanation = (await programs.ExplainAsync(source)).Text;
         Assert.Contains("Trà chanh 350 ml", explanation);

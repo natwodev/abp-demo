@@ -170,7 +170,14 @@
                 <ul>
                     @foreach (var link in Detail.UsedBy)
                     {
-                        <li><a href="@($"promotions/builder/{link.ProgramId}")">@link.Code · @link.Description</a>
+                        <li>@if (link.ProgramDeleted)
+                            {
+                                <span data-test-id="budget-link-deleted">@link.Code · @link.Description <em class="text-muted">@L["BudgetUI:ProgramDeleted"]</em></span>
+                            }
+                            else
+                            {
+                                <a href="@($"promotions/builder/{link.ProgramId}")">@link.Code · @link.Description</a>
+                            }
                             <span class="ms-2">@L["BudgetUI:LinkedTier", link.Tier, link.TierDescription]</span></li>
                     }
                 </ul>

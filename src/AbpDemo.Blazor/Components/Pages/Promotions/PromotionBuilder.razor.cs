@@ -39,6 +39,7 @@ public partial class PromotionBuilder
     private bool SidebarOpen { get; set; } = true;
     private int TypeSelectVersion { get; set; }
     private bool IsOpen => Model?.Status.IsEditable() == true;
+    private bool IsDeletable => Model?.Status.IsDeletable() == true;
     private bool Saved => Model is { Id: var id } && id != Guid.Empty;
     private bool Editable => IsOpen && (Saved ? CanUpdate : CanCreate);
     private bool Dirty => Model is not null && ((!Saved && Model.DuplicateSourceId.HasValue) ||
@@ -352,7 +353,7 @@ public partial class PromotionBuilder
 
     private async Task DeleteAsync()
     {
-        if (!await ConfirmAsync("PromoUI:ConfirmDelete"))
+        if (!await ConfirmAsync(Model?.Status == PromotionStatus.Cancelled ? "PromoUI:ConfirmDeleteCancelled" : "PromoUI:ConfirmDelete"))
             return;
         await RunAsync(async () =>
         {

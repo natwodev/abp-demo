@@ -86,10 +86,10 @@
                                     {
                                         <a href="@($"promotions/builder?duplicate={item.Id}")" class="btn btn-outline-secondary btn-sm">@L["PromoUI:Duplicate"]</a>
                                     }
-                                    @if (item.Status.IsEditable())
+                                    @if (item.Status.IsDeletable())
                                     {
                                         <AuthorizeView Policy="@AbpDemoPermissions.Promotions.Delete">
-                                            <button class="btn btn-outline-danger btn-sm" type="button" disabled="@Busy" @onclick="() => DeleteAsync(item)">@L["PromoUI:Delete"]</button>
+                                            <button class="btn btn-outline-danger btn-sm" type="button" data-test-id="list-delete" disabled="@Busy" @onclick="() => DeleteAsync(item)">@L["PromoUI:Delete"]</button>
                                         </AuthorizeView>
                                     }
                                 </div>
@@ -175,7 +175,7 @@
 
     private async Task DeleteAsync(PromotionListItemDto item)
     {
-        if (await ConfirmAsync("PromoUI:ConfirmDelete"))
+        if (await ConfirmAsync(item.Status == PromotionStatus.Cancelled ? "PromoUI:ConfirmDeleteCancelled" : "PromoUI:ConfirmDelete"))
             await RunAsync(async () =>
             {
                 await Promotions.DeleteAsync(item.Id, item.ConcurrencyStamp);

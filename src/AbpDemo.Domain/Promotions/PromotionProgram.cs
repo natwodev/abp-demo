@@ -88,6 +88,19 @@ public class PromotionProgram(Guid id) : FullAuditedAggregateRoot<Guid>(id)
             throw new BusinessException(PromotionErrorCodes.PromotionOpenRequired);
     }
 
+    public void EnsureDeletable()
+    {
+        if (!Status.IsDeletable())
+            throw new BusinessException(PromotionErrorCodes.PromotionOpenRequired);
+    }
+
+    /// <summary>
+    /// Chương trình không thể áp cho đơn ngày <paramref name="orderDate"/> dù đơn đổi thế nào: đã hủy, hoặc đã hết hạn.
+    /// Danh sách «CTKM bị loại» bỏ các chương trình này cho đỡ nhiễu.
+    /// </summary>
+    public bool IsOutOfPlay(DateOnly orderDate) =>
+        Status == PromotionStatus.Cancelled || (PromoEndDate && ToDate is { } end && orderDate > end);
+
     public void ReopenImportedDraft()
     {
         EnsureEditable();

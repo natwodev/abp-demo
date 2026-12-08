@@ -17,6 +17,8 @@ public static class PromotionStatusExtensions
 {
     public static bool IsEditable(this PromotionStatus status) => status is PromotionStatus.Open or PromotionStatus.Rejected;
     public static bool IsUnapproved(this PromotionStatus status) => status.IsEditable() || status == PromotionStatus.PendingApproval;
+    /// <summary>Chờ duyệt và Hoàn tất không xoá được; chương trình đã hủy chỉ được ẩn (xoá mềm).</summary>
+    public static bool IsDeletable(this PromotionStatus status) => status.IsEditable() || status == PromotionStatus.Cancelled;
 }
 public enum SelectionMode { Stack, BestDeal }
 public enum ThresholdType { Percent, Quantity, Amount, Never }

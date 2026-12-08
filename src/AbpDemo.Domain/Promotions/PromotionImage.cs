@@ -21,4 +21,5 @@ public class PromotionImage(Guid id) : Entity<Guid>(id)
 public interface IPromotionWriteLock
 {
     Task<bool> TryLockEditableAsync(Guid id, string concurrencyStamp);
+    Task<bool> TryLockDeletableAsync(Guid id, string concurrencyStamp);
 }

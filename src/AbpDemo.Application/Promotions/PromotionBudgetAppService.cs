@@ -232,7 +232,10 @@ public partial class PromotionBudgetAppService(IPromotionBudgetWriteLock writeLo
             tiers.Where(x => programs.ContainsKey(x.PromotionProgramId)).Select(x =>
             {
                 var program = programs[x.PromotionProgramId];
-                return new PromotionBudgetLinkDto(program.Id, program.Code, program.Description, x.Idx, x.Description);
+                return new PromotionBudgetLinkDto(program.Id, program.Code, program.Description, x.Idx, x.Description)
+                {
+                    ProgramDeleted = program.IsDeleted
+                };
             }).OrderBy(x => x.Code).ThenBy(x => x.Tier).ToList(),
             usage.GroupBy(x => (x.SalesOrderId, x.PromotionProgramId)).Select(g =>
             {

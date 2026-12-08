@@ -54,10 +54,8 @@ public class PromotionManager(PromotionRuleValidator validator, PromotionCatalog
             program.ToDate = null;
 
         ValidateThreshold(program.SuggestionThresholdType, program.SuggestionThresholdValue);
-        var code = program.Code;
         var id = program.Id;
-        if (await CodeExistsAsync(code, id))
-            throw new BusinessException(PromotionErrorCodes.PromotionCodeExists).WithData("Code", code);
+        await EnsureCodeFreeAsync(program.Code, id);
 
         var tree = ValidateRules(program.PromotionType, rules);
         var normalized = JsonSerializer.Serialize(tree, PromotionRules.Json);
@@ -139,10 +137,25 @@ public class PromotionManager(PromotionRuleValidator validator, PromotionCatalog
 
     public async Task DeleteAsync(PromotionProgram program)
     {
-        program.EnsureEditable();
-        await ClearDetailsAsync(program.Id);
+        program.EnsureDeletable();
+        // Chương trình đã hủy có thể đã được áp cho đơn cũ: chỉ ẩn (xoá mềm), giữ nguyên mức, quà, sản phẩm để chi tiết
+        // đơn, lịch sử ngân sách và tệp Excel cũ vẫn đọc được. Bản nháp chưa từng được áp nên xoá luôn phần chi tiết.
+        if (program.Status.IsEditable())
+            await ClearDetailsAsync(program.Id);
+        // Chương trình khác đang loại trừ chương trình này thì bỏ dòng loại trừ, để màn sửa của chúng vẫn lưu được.
         await Repository<PromotionExclusion>().DeleteAsync(x => x.ExcludedPromotionProgramId == program.Id);
         await Repository<PromotionProgram>().DeleteAsync(program);
+    }
+
+    /// <summary>Mã đã có chương trình dùng, kể cả chương trình đã xoá, thì báo lỗi nói rõ trường hợp nào.</summary>
+    public async Task EnsureCodeFreeAsync(string code, Guid id)
+    {
+        PromotionProgram? taken;
+        using (LazyServiceProvider.LazyGetRequiredService<IDataFilter>().Disable<ISoftDelete>())
+            taken = await Repository<PromotionProgram>().FindAsync(x => x.Code == code && x.Id != id);
+        if (taken is not null)
+            throw new BusinessException(taken.IsDeleted ? PromotionErrorCodes.PromotionCodeDeleted
+                : PromotionErrorCodes.PromotionCodeExists).WithData("Code", code);
     }
 
     public RuleTree ValidateRules(PromotionType type, string json)
@@ -184,12 +197,6 @@ public class PromotionManager(PromotionRuleValidator validator, PromotionCatalog
         !Fits(tier.Discount, 2) ? ("Discount", "TierDiscountScale") :
         promoBy != PromoBy.Q && tier.Discount <= 0 ? ("Discount", "TierDiscountPositive") :
         promoBy == PromoBy.P && tier.Discount > 100 ? ("Discount", "TierPercentTooHigh") : null;
-
-    private async Task<bool> CodeExistsAsync(string code, Guid id)
-    {
-        using (LazyServiceProvider.LazyGetRequiredService<IDataFilter>().Disable<ISoftDelete>())
-            return await Repository<PromotionProgram>().AnyAsync(x => x.Code == code && x.Id != id);
-    }
 
     private async Task ClearDetailsAsync(Guid id)
     {

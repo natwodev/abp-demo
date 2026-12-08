@@ -12,13 +12,18 @@ namespace AbpDemo.EntityFrameworkCore;
 public class EfCorePromotionWriteLock(IDbContextProvider<AbpDemoDbContext> context)
     : IPromotionWriteLock, IPromotionBudgetWriteLock, ITransientDependency
 {
-    public async Task<bool> TryLockEditableAsync(Guid id, string concurrencyStamp)
+    public Task<bool> TryLockEditableAsync(Guid id, string concurrencyStamp) =>
+        TryLockAsync(id, concurrencyStamp, PromotionStatus.Open, PromotionStatus.Rejected);
+
+    public Task<bool> TryLockDeletableAsync(Guid id, string concurrencyStamp) =>
+        TryLockAsync(id, concurrencyStamp, PromotionStatus.Open, PromotionStatus.Rejected, PromotionStatus.Cancelled);
+
+    private async Task<bool> TryLockAsync(Guid id, string concurrencyStamp, params PromotionStatus[] statuses)
     {
         // Acquire the row's write lock within this transaction without advancing the builder's stamp.
         var db = await context.GetDbContextAsync();
         var count = await db.PromotionPrograms
-            .Where(x => x.Id == id && x.ConcurrencyStamp == concurrencyStamp &&
-                (x.Status == PromotionStatus.Open || x.Status == PromotionStatus.Rejected))
+            .Where(x => x.Id == id && x.ConcurrencyStamp == concurrencyStamp && statuses.Contains(x.Status))
             .ExecuteUpdateAsync(set => set.SetProperty(x => x.ConcurrencyStamp, x => x.ConcurrencyStamp));
         return count == 1;
     }

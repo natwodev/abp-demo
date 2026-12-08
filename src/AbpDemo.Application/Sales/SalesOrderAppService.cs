@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.Logging;
 using Volo.Abp;
 using Volo.Abp.Application.Dtos;
+using Volo.Abp.Data;
 using Volo.Abp.Domain.Entities;
 using Volo.Abp.Domain.Repositories;
 using Volo.Abp.Uow;
@@ -316,11 +317,14 @@ public partial class SalesOrderAppService(PromotionCatalog catalog, PromotionEng
             throw new BusinessException(PromotionErrorCodes.OrderTypeInactive).WithData("Name", type.Name);
     }
 
+    // Mọi màn tính khuyến mãi (thử tính, xem / lưu / xác nhận đơn) đều đi qua đây, nên mã xem lại và nhật ký đơn
+    // dùng cùng một danh sách «CTKM bị loại» đã lọc.
     private EngineResult Calculate(CalculationContext context)
     {
         try
         {
-            return engine.Calculate(context.Order, context.Offers, context.Resources);
+            var result = engine.Calculate(context.Order, context.Offers, context.Resources);
+            return WithoutOutOfPlay(result, context.Offers.Select(x => x.Program), context.Order.Date);
         }
         catch (Exception exception) when (exception is not (OperationCanceledException or OutOfMemoryException))
         {
@@ -331,6 +335,29 @@ public partial class SalesOrderAppService(PromotionCatalog catalog, PromotionEng
                 CalculationFailed = true
             };
         }
+    }
+
+    // «CTKM bị loại» chỉ liệt kê chương trình còn có thể áp cho đơn này: bỏ chương trình đã hủy và chương trình đã hết hạn
+    // so với ngày đơn, cho danh sách đỡ nhiễu. Chỉ bớt danh sách bị loại; chương trình được áp và tiền giảm không đổi.
+    private static EngineResult WithoutOutOfPlay(EngineResult result, IEnumerable<PromotionProgram> programs, DateOnly orderDate)
+    {
+        var hidden = programs.Where(x => x.IsOutOfPlay(orderDate)).Select(x => x.Id).ToHashSet();
+        return hidden.Count == 0 || !result.Rejected.Any(x => hidden.Contains(x.ProgramId)) ? result
+            : result with { Rejected = result.Rejected.Where(x => !hidden.Contains(x.ProgramId)).ToList() };
+    }
+
+    // Đơn đã lưu từ trước giữ danh sách bị loại lúc xác nhận; khi xem lại cũng bỏ chương trình nay đã hủy, đã xoá
+    // hoặc đã hết hạn so với ngày đơn.
+    private async Task<IEnumerable<EngineRejected>> InPlayAsync(IReadOnlyList<EngineRejected> rejected, DateOnly orderDate)
+    {
+        if (rejected.Count == 0)
+            return rejected;
+        var ids = rejected.Select(x => x.ProgramId).Distinct().ToArray();
+        List<PromotionProgram> programs;
+        using (LazyServiceProvider.LazyGetRequiredService<IDataFilter>().Disable<ISoftDelete>())
+            programs = await Repository<PromotionProgram>().GetListAsync(x => ids.Contains(x.Id));
+        var hidden = programs.Where(x => x.IsDeleted || x.IsOutOfPlay(orderDate)).Select(x => x.Id).ToHashSet();
+        return rejected.Where(x => !hidden.Contains(x.ProgramId));
     }
 
     // Gợi ý mua thêm chỉ để tham khảo: engine lỗi ở bước này thì bỏ gợi ý, không chặn việc lập đơn.
@@ -373,7 +400,8 @@ public partial class SalesOrderAppService(PromotionCatalog catalog, PromotionEng
             PromotionSkipped = logs.Count > 0 ? log?.PromotionSkipped == true : type is { ApplyPromotion: false },
             GiftSelections = ReadGiftSelections(order),
             Applied = (saved?.Applied ?? []).Where(x => x.Explanation is not null).Select(MapApplied).ToList(),
-            Rejected = (saved?.Rejected ?? []).Where(x => x.Explanation is not null).Select(MapRejected).ToList()
+            Rejected = (await InPlayAsync(saved?.Rejected ?? [], order.OrderDate)).Where(x => x.Explanation is not null)
+                .Select(MapRejected).ToList()
         };
     }
 

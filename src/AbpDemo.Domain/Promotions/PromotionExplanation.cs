@@ -107,10 +107,16 @@ public class PromotionExplanation(IStringLocalizer<AbpDemoResource> localizer,
                 var product = names.Name("PRODUCT", line.ProductId) ?? L("UnknownReference");
                 var from = Unit(line.FromUomId, names);
                 var amount = Money(line.EligibleAmount);
-                if (line.CountingQuantity is { } quantity && line.CountingUomId is { } countUnit && countUnit != line.FromUomId)
+                // Câu quy đổi nói số khách mua; phần đã dùng để nhận quà ở chương trình trước nói ở câu sau.
+                var used = line.UsedQuantity ?? 0;
+                var bought = line.CountingQuantity + used;
+                if (bought is { } quantity && line.CountingUomId is { } countUnit && countUnit != line.FromUomId)
                     details.Add(L("CountedLine", product, Number(line.Quantity), from, Number(quantity), Unit(countUnit, names), amount));
                 else
-                    details.Add(L("PricedLine", product, Number(line.CountingQuantity ?? line.Quantity), from, amount));
+                    details.Add(L("PricedLine", product, Number(bought ?? line.Quantity), from, amount));
+                if (used > 0 && line.CountingUomId is { } usedUnit)
+                    details.Add(L("UsedQuantityLine", product, Number(used), Unit(usedUnit, names),
+                        Number(line.CountingQuantity.GetValueOrDefault())));
 
                 if (line.OriginalAmount != line.EligibleAmount)
                     details.Add(L("AdjustedLine", product, Money(line.OriginalAmount), amount));
@@ -154,7 +160,9 @@ public class PromotionExplanation(IStringLocalizer<AbpDemoResource> localizer,
         {
             var basis = rejected.Reason == PromotionReason.AmountBelowBreakpoint ? BreakBy.A : BreakBy.Q;
             var unit = SingleUnit(trace.CountingUnits ?? [], names);
-            return L("Shortfall", Basis(actual, basis, unit), Basis(required, basis, unit), Basis(required - actual, basis, unit));
+            var shortfall = L("Shortfall", Basis(actual, basis, unit), Basis(required, basis, unit), Basis(required - actual, basis, unit));
+            return trace.UsedQuantity is { } used && used > 0
+                ? shortfall + " " + L("ShortfallUsed", Basis(used, basis, unit)) : shortfall;
         }
         return localizer["Reason:" + rejected.Reason];
     }

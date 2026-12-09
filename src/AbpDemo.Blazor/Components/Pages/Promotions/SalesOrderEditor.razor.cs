@@ -7,7 +7,6 @@ using System.Threading.Tasks;
 using AbpDemo.Permissions;
 using AbpDemo.Promotions;
 using AbpDemo.Sales;
-using Blazorise;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
@@ -49,8 +48,7 @@ public partial class SalesOrderEditor
     private SalesOrderEditorLookupsDto Lookups { get; set; } = new([], [], [], new Dictionary<Guid, IReadOnlyList<PromotionLookupDto>>());
     private SalesOrderCustomerDto? Customer { get; set; }
     private IReadOnlyList<SalesOrderGiftSelectionDto> Choices { get; set; } = [];
-    private IReadOnlyList<SalesOrderGiftGroupDto>? GiftDialog { get; set; }
-    private Dictionary<(Guid BreakId, int? LineIdx), HashSet<Guid>> GiftSelection { get; set; } = [];
+    private bool GiftsOpen { get; set; }
 
     private SalesOrderTypeDto? SelectedType => Lookups.OrderTypes.FirstOrDefault(x => x.Id == Input.OrderTypeId);
     private bool PromotionSkipped => IsDraft ? SelectedType is { ApplyPromotion: false } : Detail?.PromotionSkipped == true;
@@ -479,39 +477,12 @@ public partial class SalesOrderEditor
             numberingWarning = (saved.Header.Id, text);
     }
 
-    private bool GiftSelectionValid => GiftDialog?.All(group => !group.ChooseOne || !group.Options.Any(x => x.CanSelect) ||
-        GiftSelection[(group.BreakId, group.LineIdx)].Count == 1) == true;
+    private void OpenGifts() => GiftsOpen = Preview?.GiftGroups.Count > 0;
+    private void CloseGifts() => GiftsOpen = false;
 
-    private string GiftLine(int? idx) => idx.HasValue ? L["SO:GiftLine", idx].Value : "";
-    private void OpenGifts()
+    private Task ApplyGiftsAsync(IReadOnlyList<SalesOrderGiftSelectionDto> selections)
     {
-        GiftDialog = Preview?.GiftGroups;
-        GiftSelection = (GiftDialog ?? []).ToDictionary(x => (x.BreakId, x.LineIdx), x =>
-            (x.Pending && !x.ChooseOne ? x.Options.Where(o => o.CanSelect).Select(o => o.Id) : x.Selected).ToHashSet());
-    }
-
-    private void ToggleGift(SalesOrderGiftGroupDto group, Guid id, bool selected)
-    {
-        var choices = GiftSelection[(group.BreakId, group.LineIdx)];
-        if (group.ChooseOne)
-            choices.Clear();
-        if (selected)
-            choices.Add(id);
-        else
-            choices.Remove(id);
-    }
-
-    private void CloseGifts() => GiftDialog = null;
-    private Task CloseGiftsAsync(ModalClosingEventArgs args)
-    {
-        CloseGifts();
-        return Task.CompletedTask;
-    }
-
-    private Task ApplyGiftsAsync()
-    {
-        Choices = (GiftDialog ?? []).Where(x => x.Options.Any(o => o.CanSelect))
-            .Select(x => new SalesOrderGiftSelectionDto(x.BreakId, x.LineIdx, GiftSelection[(x.BreakId, x.LineIdx)].ToList())).ToList();
+        Choices = selections;
         return RefreshAsync();
     }
 

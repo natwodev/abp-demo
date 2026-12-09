@@ -1,0 +1,95 @@
+@inherits PromotionUiComponent
+@* Hộp chọn hàng tặng dùng chung cho màn Đơn hàng bán và Thử tính khuyến mãi. Màn gọi giữ việc tính lại sau khi chọn. *@
+
+@if (Open)
+{
+    <Modal Visible="true" Closing="ClosingAsync">
+        <ModalContent Centered Size="ModalSize.Large">
+            <div class="so-gift-dialog" data-test-id="so-gift-dialog">
+                <ModalHeader><ModalTitle>@L["SO:ChooseGifts"]</ModalTitle><CloseButton Clicked="CloseAsync" /></ModalHeader>
+                <ModalBody>
+                    @foreach (var group in Groups)
+                    {
+                        var key = (group.BreakId, group.LineIdx);
+                        <fieldset class="so-gift-options" @key="key">
+                            <legend>@group.Program · @group.Tier @GiftLine(group.LineIdx)</legend>
+                            <p>@L[group.ChooseOne ? "SO:ChooseOne" : "SO:AcceptGifts"]</p>
+                            @foreach (var option in group.Options)
+                            {
+                                <label data-test-id="so-gift-option" @key="option.Id">
+                                    <input type="@(group.ChooseOne ? "radio" : "checkbox")" name="@($"gift-{key.BreakId}-{key.LineIdx}")"
+                                           checked="@Chosen(key).Contains(option.Id)"
+                                           disabled="@(!option.CanSelect || !CanEdit)"
+                                           @onchange="args => Toggle(group, option.Id, group.ChooseOne || args.Value is true)" />
+                                    <span>@Number(option.Quantity) @option.Unit · @option.Product</span>
+                                    <small>@L["SO:Available", Number(option.Available), option.Unit]</small>
+                                </label>
+                            }
+                        </fieldset>
+                    }
+                </ModalBody>
+                <ModalFooter>
+                    <Button Color="Color.Secondary" Clicked="CloseAsync">@L["PromoUI:Close"]</Button>
+                    @if (CanEdit)
+                    {
+                        <button type="button" class="btn btn-primary" data-test-id="so-gift-confirm" disabled="@(!Valid)"
+                                @onclick="ApplyAsync">@L["PromoUI:Apply"]</button>
+                    }
+                </ModalFooter>
+            </div>
+        </ModalContent>
+    </Modal>
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<SalesOrderGiftGroupDto> Groups { get; set; } = [];
+    [Parameter] public bool Open { get; set; }
+    [Parameter] public EventCallback<bool> OpenChanged { get; set; }
+    /// <summary>Không có quyền sửa đơn thì chỉ xem lựa chọn, không chọn lại.</summary>
+    [Parameter] public bool CanEdit { get; set; } = true;
+    [Parameter] public EventCallback<IReadOnlyList<SalesOrderGiftSelectionDto>> OnApply { get; set; }
+
+    private IReadOnlyList<SalesOrderGiftGroupDto>? shown;
+    private Dictionary<(Guid BreakId, int? LineIdx), HashSet<Guid>> selection = [];
+
+    protected override void OnParametersSet()
+    {
+        if (!Open)
+        {
+            shown = null;
+            return;
+        }
+        if (ReferenceEquals(shown, Groups))
+            return;
+        // Mở hộp: nhóm chờ chọn nhiều món thì tích sẵn mọi món còn hàng, còn lại hiện đúng lựa chọn đang áp.
+        shown = Groups;
+        selection = Groups.ToDictionary(x => (x.BreakId, x.LineIdx), x =>
+            (x.Pending && !x.ChooseOne ? x.Options.Where(o => o.CanSelect).Select(o => o.Id) : x.Selected).ToHashSet());
+    }
+
+    private HashSet<Guid> Chosen((Guid BreakId, int? LineIdx) key) => selection.TryGetValue(key, out var chosen) ? chosen : [];
+
+    private bool Valid => Groups.All(group => !group.ChooseOne || !group.Options.Any(x => x.CanSelect) ||
+        Chosen((group.BreakId, group.LineIdx)).Count == 1);
+
+    private string GiftLine(int? idx) => idx.HasValue ? L["SO:GiftLine", idx].Value : "";
+
+    private void Toggle(SalesOrderGiftGroupDto group, Guid id, bool selected)
+    {
+        var key = (group.BreakId, group.LineIdx);
+        if (!selection.TryGetValue(key, out var choices))
+            selection[key] = choices = [];
+        if (group.ChooseOne)
+            choices.Clear();
+        if (selected)
+            choices.Add(id);
+        else
+            choices.Remove(id);
+    }
+
+    private Task CloseAsync() => OpenChanged.InvokeAsync(false);
+    private Task ClosingAsync(ModalClosingEventArgs args) => CloseAsync();
+
+    private Task ApplyAsync() => OnApply.InvokeAsync(Groups.Where(x => x.Options.Any(o => o.CanSelect))
+        .Select(x => new SalesOrderGiftSelectionDto(x.BreakId, x.LineIdx, Chosen((x.BreakId, x.LineIdx)).ToList())).ToList());
+}

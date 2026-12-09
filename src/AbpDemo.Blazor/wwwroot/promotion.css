@@ -422,6 +422,22 @@ button.promo-chip:not(:disabled):hover { border-color: var(--promo-accent); }
 }
 .promo-sim-open { margin: .7rem 0 .55rem !important; }
 .promo-sim-note { font-size: .82rem; }
+/* Chọn hàng tặng (PromoGiftBanner, PromoGiftDialog): dùng chung cho Đơn hàng bán và Thử tính khuyến mãi. */
+.so-gift-banner {
+    display: flex; flex-wrap: wrap; align-items: center; gap: .55rem;
+    padding: .55rem .65rem; background: #e9f3ff; color: #1c4977; border-radius: .4rem; font-size: .84rem;
+}
+.so-gift-options { margin-bottom: .75rem; }
+.so-gift-options legend { font-size: 1rem; font-weight: 650; margin: 0; }
+.so-gift-options p { font-size: .86rem; margin: 0 0 .4rem; }
+.so-gift-options label { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: .55rem; padding: .4rem 0; }
+.so-gift-options input { margin: 0; }
+.so-gift-options small { text-align: end; }
+.so-gift-dialog .btn { white-space: nowrap; }
+@media (max-width: 440px) {
+    .so-gift-options label { grid-template-columns: auto minmax(0, 1fr); }
+    .so-gift-options small { grid-column: 2; text-align: start; }
+}
 .promo-totals { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .6rem; margin: 0; }
 .promo-totals > div { padding: .55rem .7rem; border: 1px solid var(--promo-border); border-radius: .5rem; background: var(--promo-surface); }
 .promo-totals dt { font-size: .83rem; }

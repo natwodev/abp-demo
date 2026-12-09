@@ -28,9 +28,13 @@ public partial class SalesOrderAppService(PromotionCatalog catalog, PromotionEng
     [Authorize(AbpDemoPermissions.Promotions.Simulate)]
     public virtual async Task<PromotionSimulationDto> SimulateAsync(SalesOrderInput input)
     {
+        var choices = ParseGiftSelections(input.GiftSelections);
         // Màn «Thử tính khuyến mãi» không chọn loại đơn nên không áp loại mặc định.
-        var context = await LoadAsync(input, input.IncludeOpen, useDefaultType: false);
-        return await MapSimulationAsync(await ExplainAsync(Calculate(context), context.Resources), context);
+        var context = WithGiftSelections(await LoadAsync(input, input.IncludeOpen, useDefaultType: false), choices);
+        var result = await ExplainAsync(Calculate(context), context.Resources);
+        var simulation = await MapSimulationAsync(result, context);
+        // Lời gọi không kèm lựa chọn (API, bài kiểm cũ) giữ cách cũ: cộng mọi hàng tặng, không có nhóm quà để chọn.
+        return choices is null ? simulation : simulation with { GiftGroups = await MapGiftGroupsAsync(result) };
     }
 
     [Authorize(AbpDemoPermissions.Promotions.Simulate)]
@@ -38,10 +42,15 @@ public partial class SalesOrderAppService(PromotionCatalog catalog, PromotionEng
     public virtual async Task<SalesOrderDetailDto> CreateAsync(SalesOrderInput input)
     {
         using var operation = BeginOrderWrite();
+        var choices = ParseGiftSelections(input.GiftSelections);
         await numbering.LockAsync();
-        var context = await LoadAsync(input, false);
+        var context = WithGiftSelections(await LoadAsync(input, false), choices);
         EnsureTypeActive(context.OrderType);
-        var result = await ExplainAsync(Calculate(context), context.Resources);
+        var calculated = Calculate(context);
+        // Lưu từ màn thử tính thì quà phải là quà đã chọn; còn nhóm chưa chọn thì không lưu đơn thiếu quà.
+        if (choices is not null && calculated.GiftGroups.Any(x => x.Pending))
+            throw new BusinessException(PromotionErrorCodes.OrderGiftSelectionInvalid);
+        var result = await ExplainAsync(calculated, context.Resources);
         var number = await IssueOrderNoAsync(context.OrderType, context.Customer.CompanyId, input.OrderDate);
         var order = new SalesOrder(GuidGenerator.Create()) { OrderNo = number.Text };
         SetHeader(order, input, context, result, SalesOrderStatus.Confirmed);

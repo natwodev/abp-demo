@@ -25,18 +25,29 @@ public partial class PromotionEngine(PromotionRuleValidator validator, Promotion
             .ThenBy(x => x.Program.PromoPriorityOrder)
             .ThenBy(x => x.Program.CreationTime).ThenBy(x => x.Program.Code, StringComparer.Ordinal).ToList();
 
-        var ranked = ordered.Where(x => x.Program.SelectionMode == SelectionMode.BestDeal ||
-            !string.IsNullOrWhiteSpace(x.Program.ExclusivityGroupCode))
-            .Select(x => (x.Program, Quote: QuoteSafely(x, state, rankOrder, resources)))
-            .Where(x => x.Quote.Reason is null)
-            .OrderByDescending(x => Benefit(x.Quote, resources)).Select(x => x.Program).ToList();
-        var bestDeal = new SelectionGroup(PromotionReason.NotBestDeal,
-            ranked.Where(x => x.SelectionMode == SelectionMode.BestDeal).Select(x => x.Id).ToList());
-        var exclusive = ordered.Select(x => x.Program).Where(x => !string.IsNullOrWhiteSpace(x.ExclusivityGroupCode))
-            .Select(x => x.ExclusivityGroupCode!).Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(code => code, code => new SelectionGroup(PromotionReason.ExclusivityGroup,
-                ranked.Where(x => string.Equals(x.ExclusivityGroupCode, code, StringComparison.OrdinalIgnoreCase))
-                    .Select(x => x.Id).ToList()), StringComparer.OrdinalIgnoreCase);
+        static bool Competes(PromotionProgram program) => program.SelectionMode == SelectionMode.BestDeal ||
+            !string.IsNullOrWhiteSpace(program.ExclusivityGroupCode);
+        SelectionGroup bestDeal = null!;
+        Dictionary<string, SelectionGroup> exclusive = null!;
+        var rankedOnce = false;
+
+        // Xếp hạng một lần, khi tới chương trình cạnh tranh đầu tiên: lợi ích tính trên phần tiền và số lượng mà các
+        // chương trình đã áp trước đó còn để lại, giống lúc chương trình được xét thật.
+        void Rank()
+        {
+            rankedOnce = true;
+            var ranked = ordered.Where(x => Competes(x.Program))
+                .Select(x => (x.Program, Quote: QuoteSafely(x, state, rankOrder, resources)))
+                .Where(x => x.Quote.Reason is null)
+                .OrderByDescending(x => Benefit(x.Quote, resources)).Select(x => x.Program).ToList();
+            bestDeal = new SelectionGroup(PromotionReason.NotBestDeal,
+                ranked.Where(x => x.SelectionMode == SelectionMode.BestDeal).Select(x => x.Id).ToList());
+            exclusive = ordered.Select(x => x.Program).Where(x => !string.IsNullOrWhiteSpace(x.ExclusivityGroupCode))
+                .Select(x => x.ExclusivityGroupCode!).Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(code => code, code => new SelectionGroup(PromotionReason.ExclusivityGroup,
+                    ranked.Where(x => string.Equals(x.ExclusivityGroupCode, code, StringComparison.OrdinalIgnoreCase))
+                        .Select(x => x.Id).ToList()), StringComparer.OrdinalIgnoreCase);
+        }
 
         IEnumerable<SelectionGroup> Groups(PromotionProgram program)
         {
@@ -59,6 +70,8 @@ public partial class PromotionEngine(PromotionRuleValidator validator, Promotion
             var program = offer.Program;
             if (processed.Contains(program.Id))
                 continue;
+            if (!rankedOnce && Competes(program))
+                Rank();
             var groups = Groups(program).ToList();
             var reason = Gate(program, order);
             var rejectionTrace = reason switch
@@ -174,10 +187,12 @@ public partial class PromotionEngine(PromotionRuleValidator validator, Promotion
         {
             var countingUnits = groups.SelectMany(x => x.Traces).Where(x => x.CountingQuantity.HasValue)
                 .Select(x => x.CountingUomId).OfType<Guid>().Distinct().ToList();
+            var closest = groups.OrderByDescending(x => x.Value).FirstOrDefault();
+            var used = closest?.Traces.Sum(x => x.UsedQuantity ?? 0) ?? 0;
             return Quote.Reject(program.BreakBy == BreakBy.A
                 ? PromotionReason.AmountBelowBreakpoint : PromotionReason.QuantityBelowBreakpoint,
-                trace: new(Actual: groups.Select(x => x.Value).DefaultIfEmpty(0).Max(), Required: breaks[^1].BreakValue,
-                    CountingUnits: countingUnits));
+                trace: new(Actual: closest?.Value ?? 0, Required: breaks[^1].BreakValue,
+                    CountingUnits: countingUnits, UsedQuantity: used > 0 ? used : null));
         }
 
         // Preserve the simulator's charge validation. Sales orders charge only the gifts they receive.
@@ -198,6 +213,8 @@ public partial class PromotionEngine(PromotionRuleValidator validator, Promotion
         var warnings = new List<EngineWarning>();
         var awards = new List<EngineAward>();
         var groupsToChoose = new List<EngineGiftGroup>();
+        // Mức tặng quà chia theo số lượng: phần số lượng đã đổi lấy quà không được chương trình xét sau đếm lại.
+        var deductQuantity = program.DeductDiscountedAmountOfQuantity && program.BreakBy == BreakBy.Q;
         foreach (var draft in drafts)
         {
             var gifts = new List<EngineGift>();
@@ -238,6 +255,9 @@ public partial class PromotionEngine(PromotionRuleValidator validator, Promotion
                 new(draft.Group.Value, draft.Group.Amount, draft.Break.BreakValue, draft.RemainingBeforeTier,
                     draft.Break.MaxCount, giftTimes, draft.Percent, draft.UncappedDiscount, draft.Break.UpperLimit,
                     program.BreakBy, draft.Group.Traces)));
+            // Chỉ trừ khi quà thật sự được trao: chờ chọn, khách không nhận hay hết hàng thì giftTimes = 0.
+            if (deductQuantity && giftTimes > 0)
+                next.UseQuantity(draft.Group, giftTimes * draft.Break.BreakValue, order.Lines);
         }
 
         var firstWarning = warnings.FirstOrDefault();
@@ -284,9 +304,15 @@ public partial class PromotionEngine(PromotionRuleValidator validator, Promotion
         var traces = amounts.Select(x =>
         {
             var unit = program.BreakBy == BreakBy.Q ? x.Line.Product.FindUnit(x.UomCode) : null;
-            var counted = unit is { Rate: > 0 } ? x.Line.BaseQuantity / unit.Rate : (decimal?)null;
+            decimal? counted = null, used = null;
+            if (unit is { Rate: > 0 })
+            {
+                var usedBase = Math.Min(state.QuantityUsed(x.Line.Idx), x.Line.BaseQuantity);
+                counted = (x.Line.BaseQuantity - usedBase) / unit.Rate;
+                used = usedBase > 0 ? usedBase / unit.Rate : null;
+            }
             return new PromotionLineTrace(x.Line.Idx, x.Line.Product.Id, x.Line.UomId, x.Line.Quantity,
-                unit?.Id, counted, x.Amount, x.Line.Amount);
+                unit?.Id, counted, x.Amount, x.Line.Amount, used);
         }).ToList();
         var basis = traces.Select(x => (Trace: x, Value: program.BreakBy == BreakBy.A ? x.EligibleAmount : x.CountingQuantity))
             .Where(x => x.Value.HasValue).ToList();
@@ -459,6 +485,8 @@ public partial class PromotionEngine(PromotionRuleValidator validator, Promotion
         private readonly IReadOnlyDictionary<int, decimal> amounts;
         public Dictionary<int, decimal> Discounts { get; }
         public Dictionary<int, decimal> BasisDeductions { get; }
+        /// <summary>Số lượng theo đơn vị cơ sở của từng dòng đã dùng để nhận quà ở mức chia theo số lượng.</summary>
+        public Dictionary<int, decimal> QuantityDeductions { get; } = new();
         public Dictionary<Guid, decimal> BudgetUsed { get; } = new();
         public Dictionary<Guid, decimal> AllocationUsed { get; } = new();
         public Dictionary<Guid, decimal> StockUsed { get; } = new();
@@ -475,6 +503,7 @@ public partial class PromotionEngine(PromotionRuleValidator validator, Promotion
             amounts = source.amounts;
             Discounts = new(source.Discounts);
             BasisDeductions = new(source.BasisDeductions);
+            QuantityDeductions = new(source.QuantityDeductions);
             BudgetUsed = new(source.BudgetUsed);
             AllocationUsed = new(source.AllocationUsed);
             StockUsed = new(source.StockUsed);
@@ -483,6 +512,31 @@ public partial class PromotionEngine(PromotionRuleValidator validator, Promotion
         public PricingState Copy() => new(this);
 
         public decimal Deduction(int index) => BasisDeductions.GetValueOrDefault(index);
+
+        public decimal QuantityUsed(int index) => QuantityDeductions.GetValueOrDefault(index);
+
+        // Trừ lần lượt theo thứ tự dòng của nhóm, mỗi dòng theo đơn vị đếm của chính nó; không dòng nào xuống dưới 0.
+        public void UseQuantity(Basis group, decimal quantity, IReadOnlyList<EngineLine> lines)
+        {
+            foreach (var trace in group.Traces)
+            {
+                if (quantity <= 0)
+                    return;
+                if (trace.CountingQuantity is null || trace.CountingUomId is not { } unitId ||
+                    lines.FirstOrDefault(x => x.Idx == trace.LineIdx) is not { } line ||
+                    line.Product.Units.FirstOrDefault(x => x.Id == unitId) is not { Rate: > 0 } unit)
+                    continue;
+                var leftBase = Math.Max(0, line.BaseQuantity - QuantityUsed(line.Idx));
+                var left = leftBase / unit.Rate;
+                if (left <= 0)
+                    continue;
+                var take = Math.Min(quantity, left);
+                // Hết dòng thì trừ đúng phần còn lại, tránh sai số chia làm lệch số lượng của chương trình sau.
+                var usedBase = take == left ? leftBase : Math.Min(leftBase, decimal.Round(take * unit.Rate, 10));
+                QuantityDeductions[line.Idx] = QuantityUsed(line.Idx) + usedBase;
+                quantity -= take;
+            }
+        }
 
         public bool TryDiscount(AwardDraft draft, bool deductFromBasis)
         {

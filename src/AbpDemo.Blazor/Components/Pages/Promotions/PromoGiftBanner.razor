@@ -1,0 +1,17 @@
+@inherits AbpDemoComponentBase
+@* Dải nhắc + nút mở hộp chọn hàng tặng (PromoGiftDialog), dùng chung cho Đơn hàng bán và Thử tính khuyến mãi. *@
+
+@if (Groups.Count > 0)
+{
+    <div class="so-gift-banner" data-test-id="so-gift-banner">
+        <span>@L[Groups.Any(x => x.Pending) ? "SO:GiftPending" : "SO:GiftReview"]</span>
+        <button type="button" class="btn btn-outline-primary btn-sm" data-test-id="so-gift-open" disabled="@Disabled"
+                @onclick="OnOpen">@L["SO:ChooseGifts"]</button>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<SalesOrderGiftGroupDto> Groups { get; set; } = [];
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public EventCallback OnOpen { get; set; }
+}

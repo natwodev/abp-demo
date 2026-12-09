@@ -24,6 +24,9 @@ public partial class PromotionSimulator
     private readonly Dictionary<Guid, IReadOnlyList<PromotionLookupDto>> Units = [];
     private PromotionSimulationDto? Result { get; set; }
     private SalesOrderDetailDto? Saved { get; set; }
+    // Lựa chọn hàng tặng giữ qua các lần tính như màn đơn hàng bán; đổi khách, đổi hay bỏ dòng hàng thì chọn lại.
+    private IReadOnlyList<SalesOrderGiftSelectionDto> Choices { get; set; } = [];
+    private bool GiftsOpen { get; set; }
 
     protected override Task OnInitializedAsync() => RunAsync(async () =>
     {
@@ -43,6 +46,7 @@ public partial class PromotionSimulator
         Error = null;
         Result = null;
         Saved = null;
+        GiftsOpen = false;
     }
 
     private Task ChangeCustomerAsync(Guid? customer) => RunAsync(async () =>
@@ -50,6 +54,7 @@ public partial class PromotionSimulator
         Locations = customer.HasValue ? await Lookups.GetCustomerLocationsAsync(customer.Value) : [];
         Order.CustomerId = customer ?? Guid.Empty;
         Order.WarehouseLocationId = null;
+        Choices = [];
         Invalidate();
     });
 
@@ -74,6 +79,7 @@ public partial class PromotionSimulator
     private void RemoveLine(SalesOrderLineInput line)
     {
         Order.Lines.Remove(line);
+        Choices = [];
         Invalidate();
     }
 
@@ -83,6 +89,7 @@ public partial class PromotionSimulator
         if (productId is { } id && !Units.ContainsKey(id))
             Units[id] = await Lookups.GetUnitsAsync(id);
         line.ProductId = productId ?? Guid.Empty;
+        Choices = [];
         var units = Units.GetValueOrDefault(line.ProductId) ?? [];
         ChangeUnit(line, (units.FirstOrDefault(x => x.Id == product?.BaseUomId) ?? units.FirstOrDefault())?.Id);
     });
@@ -128,23 +135,50 @@ public partial class PromotionSimulator
     private Task CalculateAsync() => RunAsync(async () =>
     {
         if (ValidateOrder())
-            Result = await Orders.SimulateAsync(Order);
+            await SimulateAsync();
     });
+
+    // Luôn gửi kèm lựa chọn (có thể rỗng) để chương trình bắt chọn quà chưa cộng quà cho tới khi chọn.
+    private async Task SimulateAsync()
+    {
+        Order.GiftSelections = Choices.ToList();
+        Result = await Orders.SimulateAsync(Order);
+        Choices = Result.GiftGroups.Where(x => !x.Pending && x.Options.Any(o => o.CanSelect))
+            .Select(x => new SalesOrderGiftSelectionDto(x.BreakId, x.LineIdx, x.Selected)).ToList();
+    }
 
     private Task SaveAsync() => RunAsync(async () =>
     {
-        if (Saved is null && ValidateOrder())
+        if (Saved is not null || !ValidateOrder())
+            return;
+        if (Result is null)
+            await SimulateAsync();
+        // Như nút «Xác nhận» của đơn hàng bán: còn quà chưa chọn thì mở hộp chọn quà, chưa lưu.
+        if (Result!.NeedsGiftSelection)
         {
-            Saved = await Orders.CreateAsync(Order);
-            Result = null;
+            GiftsOpen = true;
+            return;
         }
+        Order.GiftSelections = Choices.ToList();
+        Saved = await Orders.CreateAsync(Order);
+        Result = null;
     });
+
+    private void OpenGifts() => GiftsOpen = Result?.GiftGroups.Count > 0;
+
+    private Task ApplyGiftsAsync(IReadOnlyList<SalesOrderGiftSelectionDto> selections)
+    {
+        Choices = selections;
+        GiftsOpen = false;
+        return CalculateAsync();
+    }
 
     private void Reset()
     {
         Order = new() { IncludeOpen = IncludeOpen == true, Lines = [new() { Quantity = 1 }] };
         OrderDate = DateOnly.FromDateTime(DateTime.Today);
         Locations = [];
+        Choices = [];
         Invalidate();
     }
 

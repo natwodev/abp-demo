@@ -2,7 +2,7 @@
 .so-order-lines { container: sales-lines / inline-size; }
 .so-readonly-lines { max-width: 100%; overflow-x: auto; }
 .so-order-history summary { cursor: pointer; overflow-wrap: anywhere; }
-.so-title, .so-gift-banner { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem; }
+.so-title { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem; }
 .so-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: .85rem; align-items: start; }
 .so-editor { display: grid; min-width: 0; gap: .85rem; }
 .so-editor > *, .so-advisory { min-width: 0; }
@@ -38,16 +38,9 @@
 .so-advisory summary { cursor: pointer; }
 .so-program { padding: .5rem .65rem; background: var(--promo-surface); border-radius: .35rem; margin-top: .4rem; overflow-wrap: anywhere; }
 .so-program .promo-calculation { font-size: .81rem; }
-.so-gift-banner { padding: .55rem .65rem; background: #e9f3ff; color: #1c4977; border-radius: .4rem; font-size: .84rem; }
 .so-warning { font-size: .8rem; }
 .so-no-promo { padding: .55rem .65rem; background: var(--promo-soft); border-radius: .4rem; font-size: .86rem; }
-.so-gift-options { margin-bottom: .75rem; }
-.so-gift-options legend { font-size: 1rem; font-weight: 650; margin: 0; }
-.so-gift-options p { font-size: .86rem; margin: 0 0 .4rem; }
-.so-gift-options label { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: .55rem; padding: .4rem 0; }
-.so-gift-options input { margin: 0; }
-.so-gift-options small { text-align: end; }
-.so-gift-dialog .btn { white-space: nowrap; }
+/* Hộp chọn hàng tặng là component dùng chung: CSS ở khối «Chọn hàng tặng» của promotion.css. */
 @media (min-width: 1250px) {
     .so-layout { grid-template-columns: minmax(0, 1fr) minmax(16rem, 26%); }
 }
@@ -56,8 +49,6 @@
 }
 @media (max-width: 440px) {
     .so-fields { grid-template-columns: minmax(0, 1fr); }
-    .so-gift-options label { grid-template-columns: auto minmax(0, 1fr); }
-    .so-gift-options small { grid-column: 2; text-align: start; }
 }
 @media (min-width: 1250px) and (max-width: 1450px) {
     .so-line-grid {

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using AbpDemo.Promotions;
 using Volo.Abp.Application.Dtos;
@@ -37,6 +38,11 @@ public class SalesOrderInput
     public bool IncludeOpen { get; set; }
     public string? Note { get; set; }
     public List<SalesOrderLineInput> Lines { get; set; } = [];
+    /// <summary>
+    /// Lựa chọn hàng tặng của màn «Thử tính khuyến mãi» (thử tính và lưu đơn). Trống (null): cộng mọi hàng tặng như cũ.
+    /// Có giá trị (kể cả danh sách rỗng): chương trình bắt chọn quà chỉ cộng quà sau khi chọn, giống màn đơn hàng bán.
+    /// </summary>
+    public List<SalesOrderGiftSelectionDto>? GiftSelections { get; set; }
 }
 
 public class SalesOrderLineInput
@@ -101,4 +107,9 @@ public sealed record PromotionWarningDto(PromotionReason Reason, string? Program
 }
 public sealed record PromotionSimulationDto(decimal SubTotal, decimal DiscountTotal, decimal NetTotal,
     IReadOnlyList<SalesOrderLineDto> Lines, IReadOnlyList<PromotionAppliedDto> Applied,
-    IReadOnlyList<PromotionRejectedDto> Rejected, IReadOnlyList<PromotionWarningDto> Warnings);
+    IReadOnlyList<PromotionRejectedDto> Rejected, IReadOnlyList<PromotionWarningDto> Warnings)
+{
+    /// <summary>Nhóm hàng tặng cần chọn; chỉ có khi lời gọi thử tính gửi kèm <see cref="SalesOrderInput.GiftSelections"/>.</summary>
+    public IReadOnlyList<SalesOrderGiftGroupDto> GiftGroups { get; init; } = [];
+    public bool NeedsGiftSelection => GiftGroups.Any(x => x.Pending);
+}

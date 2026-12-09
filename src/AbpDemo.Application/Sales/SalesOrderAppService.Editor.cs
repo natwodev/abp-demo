@@ -292,15 +292,49 @@ public partial class SalesOrderAppService
 
     private async Task<CalculationContext> LoadEditorAsync(SalesOrderPreviewInput input)
     {
+        var choices = ParseGiftSelections(input.GiftSelections ?? []);
+        var context = await LoadAsync(input.Order, false);
+        return WithGiftSelections(context, choices);
+    }
+
+    private static Dictionary<EngineGiftKey, IReadOnlyList<Guid>>? ParseGiftSelections(
+        IEnumerable<SalesOrderGiftSelectionDto?>? selections)
+    {
+        if (selections is null)
+            return null;
         var choices = new Dictionary<EngineGiftKey, IReadOnlyList<Guid>>();
-        foreach (var choice in input.GiftSelections ?? [])
+        foreach (var choice in selections)
             if (choice is null || choice.ItemIds is null || !choices.TryAdd(new(choice.BreakId, choice.LineIdx), choice.ItemIds))
                 throw new BusinessException(PromotionErrorCodes.OrderGiftSelectionInvalid);
-        var context = await LoadAsync(input.Order, false);
+        return choices;
+    }
+
+    private static CalculationContext WithGiftSelections(CalculationContext context,
+        Dictionary<EngineGiftKey, IReadOnlyList<Guid>>? choices)
+    {
+        if (choices is null)
+            return context;
         // Đơn không tính khuyến mãi thì lựa chọn hàng tặng cũ không còn ý nghĩa.
         if (context.SkipsPromotion)
             choices.Clear();
         return context with { Order = context.Order with { GiftSelections = choices } };
+    }
+
+    private async Task<IReadOnlyList<SalesOrderGiftGroupDto>> MapGiftGroupsAsync(EngineResult result,
+        IReadOnlyDictionary<Guid, string>? products = null, IReadOnlyDictionary<Guid, string>? units = null)
+    {
+        if (result.GiftGroups.Count == 0)
+            return [];
+        if (products is null)
+        {
+            var ids = result.GiftGroups.SelectMany(x => x.Options).Select(x => x.ProductId).Distinct().ToArray();
+            products = (await Repository<Product>().GetListAsync(x => ids.Contains(x.Id))).ToDictionary(x => x.Id, x => x.Name);
+        }
+        units ??= (await Repository<UnitOfMeasure>().GetListAsync()).ToDictionary(x => x.Id, x => x.Name);
+        return result.GiftGroups.Select(group => new SalesOrderGiftGroupDto(group.Key.BreakId, group.Key.LineIdx,
+            group.Program, group.Tier, group.ChooseOne, group.Pending, group.Options.Select(x => new SalesOrderGiftOptionDto(x.Id,
+                products.GetValueOrDefault(x.ProductId, ""), units.GetValueOrDefault(x.UomId, ""),
+                x.Quantity, x.Available, x.CanSelect)).ToList(), group.Selected)).ToList();
     }
 
     private static bool SelectionsMatch(EngineOrder order, EngineResult result) =>
@@ -334,11 +368,8 @@ public partial class SalesOrderAppService
             .ToDictionary(x => x.Id, x => x.Name);
         var units = (await Repository<UnitOfMeasure>().GetListAsync()).ToDictionary(x => x.Id, x => x.Name);
         var explained = await ExplainAsync(result, context.Resources);
-        return new(await MapSimulationAsync(explained, context), ReviewToken(input, context, result, confirming), result.GiftGroups
-            .Select(group => new SalesOrderGiftGroupDto(group.Key.BreakId, group.Key.LineIdx, group.Program, group.Tier,
-                group.ChooseOne, group.Pending, group.Options.Select(x => new SalesOrderGiftOptionDto(x.Id,
-                    productNames.GetValueOrDefault(x.ProductId, ""), units.GetValueOrDefault(x.UomId, ""),
-                    x.Quantity, x.Available, x.CanSelect)).ToList(), group.Selected)).ToList(),
+        return new(await MapSimulationAsync(explained, context), ReviewToken(input, context, result, confirming),
+            await MapGiftGroupsAsync(result, productNames, units),
             suggestions.Select(x => new SalesOrderSuggestionDto(x.ProgramId, x.Program, x.ProductId, x.UomId, x.LineIdx,
                 activeProducts[x.ProductId], units[x.UomId], x.Quantity, x.Award.Trace is { } trace && (trace.UpperLimit <= 0 || trace.UncappedDiscount <= trace.UpperLimit)
                     ? trace.Percent : null, x.Award.Discount,

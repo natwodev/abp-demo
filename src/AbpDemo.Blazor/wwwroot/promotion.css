@@ -206,6 +206,29 @@ button.promo-chip:not(:disabled):hover { border-color: var(--promo-accent); }
 .promo-page .table :is(select, input:where(:not([type=checkbox], [type=radio]))) { width: 100%; max-width: 16rem; }
 .promo-page .table select { min-width: 5rem; }
 
+/* Cây sản phẩm giữ hai ngăn ở màn rộng, tự xếp dọc ở màn hẹp. */
+.hierarchy-layout { display: grid; grid-template-columns: minmax(19.5rem, 33%) minmax(0, 1fr); gap: .85rem; align-items: start; }
+.hierarchy-tree-panel { position: sticky; top: .75rem; max-height: calc(100vh - 9rem); overflow: auto; }
+.hierarchy-tree { display: grid; gap: .12rem; }
+.hierarchy-node { padding-inline-start: calc(var(--tree-depth) * .8rem); min-width: 0; }
+.hierarchy-node-button { display: grid; grid-template-columns: 1.25rem auto auto minmax(0, 1fr) auto; align-items: center; gap: .35rem; width: 100%; border: 0; border-radius: .35rem; padding: .38rem; color: inherit; background: transparent; text-align: start; }
+.hierarchy-node-button:hover, .hierarchy-node.selected .hierarchy-node-button { background: var(--promo-hover); }
+.hierarchy-node-button:focus-visible { outline: 2px solid var(--promo-accent); outline-offset: -2px; }
+.tree-chevron { color: var(--promo-muted); font-size: 1.1rem; text-align: center; }
+.tree-level { background: color-mix(in srgb, var(--promo-accent) 16%, transparent); border-radius: .75rem; color: var(--promo-accent); font-size: .7rem; font-weight: 700; padding: .13rem .36rem; white-space: nowrap; }
+.hierarchy-node-button > strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hierarchy-node-button .tree-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hierarchy-node-button small { color: var(--promo-muted); font-variant-numeric: tabular-nums; min-width: 1.5rem; text-align: end; white-space: nowrap; }
+.product-hierarchy-picker { display: grid; gap: .25rem; min-width: 10rem; }
+.product-dialog .product-hierarchy-picker { gap: 0; }
+.product-tabs { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: .8rem; }
+.product-uom-head { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.product-uom-grid td:last-child { width: 1%; white-space: nowrap; }
+.product-dialog .product-uom-grid td:first-child { min-width: 16rem; }
+.product-grid td:nth-child(3) { min-width: 12rem; }
+@media (min-width: 1366px) { .modal-dialog:has(.product-dialog) { --bs-modal-width: 820px; max-width: min(820px, calc(100% - 1.5rem)); width: calc(100% - 1.5rem); } .product-page .promo-filters { display: grid; grid-template-columns: minmax(11rem, 1.15fr) minmax(12rem, 1fr) minmax(12rem, 1fr) minmax(10rem, .85fr) auto; } .product-page .promo-filters > * { min-width: 0; } }
+@media (max-width: 900px) { .hierarchy-layout { grid-template-columns: minmax(0, 1fr); } .hierarchy-tree-panel { position: static; max-height: 24rem; } .product-uom-head { grid-template-columns: minmax(0, 1fr); } }
+
 /* Bảng dòng hàng: số không bao giờ bị cắt đôi; hẹp quá thì cuộn ngang.
    Cần !important vì Blazorise đặt lề ô 1.25rem !important, riêng lề đã làm 7 cột tràn khung ở 1366. */
 .promo-page .table.promo-order-lines :is(th, td) { padding-inline: .45rem !important; }

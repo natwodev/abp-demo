@@ -24,6 +24,20 @@ public class UnitOfMeasure(Guid id) : Entity<Guid>(id)
     public string Name { get; set; } = "";
 }
 
+/// <summary>Cây ngành hàng độc lập với Nhóm sản phẩm (ProductClass).</summary>
+public class ProductHierarchy(Guid id) : AuditedEntity<Guid>(id)
+{
+    public const int MaxCodeLength = 50;
+    public const int MaxNameLength = 300;
+
+    public string Code { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string? Name2 { get; set; }
+    public Guid? ParentId { get; set; }
+    public int Level { get; set; }
+    public int SortOrder { get; set; }
+}
+
 public class ProductClass(Guid id) : Entity<Guid>(id)
 {
     public string Code { get; set; } = "";
@@ -36,7 +50,12 @@ public class Product(Guid id) : Entity<Guid>(id)
     public string Code { get; set; } = "";
     public string Name { get; set; } = "";
     public Guid ProductClassId { get; set; }
+    /// <summary>Nút cây sản phẩm; trống giữ tương thích dữ liệu cũ.</summary>
+    public Guid? ProductHierarchyId { get; set; }
     public Guid BaseUomId { get; set; }
+    /// <summary>Đơn vị bán/mua mặc định; trống nghĩa là dùng đơn vị lưu kho.</summary>
+    public Guid? SalesUomId { get; set; }
+    public Guid? PurchaseUomId { get; set; }
     public decimal SalesPrice { get; set; }
     public bool IsActive { get; set; } = true;
 }

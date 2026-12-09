@@ -19,6 +19,7 @@ public class PromotionCatalog : DomainService
         var units = (await Repository<UnitOfMeasure>().GetListAsync()).ToDictionary(x => x.Id);
         var productUnits = (await Repository<ProductUom>().GetListAsync()).ToLookup(x => x.ProductId);
         var classes = (await Repository<ProductClass>().GetListAsync()).ToDictionary(x => x.Id);
+        var hierarchies = (await Repository<ProductHierarchy>().GetListAsync()).ToDictionary(x => x.Id);
         var groups = (await Repository<ProductGroup>().GetListAsync()).ToDictionary(x => x.Id);
         var items = (await Repository<ProductGroupItem>().GetListAsync()).ToLookup(x => x.ProductId);
         return (await Repository<Product>().GetListAsync()).ToDictionary(x => x.Id, product => new EngineProduct(
@@ -27,6 +28,8 @@ public class PromotionCatalog : DomainService
             new Dictionary<string, IReadOnlyList<DimensionValue>>
             {
                 ["PRODUCT_CLASS"] = Ancestors(classes, product.ProductClassId, x => x.ParentId, x => x.Code),
+                ["PRODUCT_HIERARCHY"] = product.ProductHierarchyId is { } hierarchyId
+                    ? Ancestors(hierarchies, hierarchyId, x => x.ParentId, x => x.Code) : [],
                 ["PRODUCT_GROUP"] = items[product.Id].Select(x =>
                     new DimensionValue(x.ProductGroupId, groups[x.ProductGroupId].Code)).ToList()
             }));

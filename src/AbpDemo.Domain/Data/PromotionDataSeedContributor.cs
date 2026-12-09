@@ -35,6 +35,7 @@ public class PromotionDataSeedContributor(IServiceProvider services, IUnitOfWork
         await unitOfWork.Current!.SaveChangesAsync();
         await SeedNumberingsAsync();
         await SeedProductsAsync();
+        await SeedProductHierarchiesAsync();
         await SeedDistributionAsync();
         await SeedBudgetsAsync();
 
@@ -156,6 +157,54 @@ public class PromotionDataSeedContributor(IServiceProvider services, IUnitOfWork
             }
         }
     }
+
+    private Task SeedProductHierarchiesAsync() => SeedOnceAsync(AbpDemoSettingDefinitionProvider.SampleProductHierarchySeed,
+        () => Repo<ProductHierarchy>().AnyAsync(x => true), async () =>
+        {
+            var rows = new (string Code, string Name, string? Parent, int Sort)[]
+            {
+                ("DU", "Đồ uống", null, 10),
+                ("DU-NGK", "Nước giải khát", "DU", 10), ("DU-NGK-TRA", "Trà đóng chai", "DU-NGK", 10), ("DU-NGK-LON", "Nước ngọt lon", "DU-NGK", 20),
+                ("DU-NS", "Nước suối", "DU", 20), ("DU-NS-NHO", "Chai nhỏ", "DU-NS", 10), ("DU-NS-LON", "Chai lớn", "DU-NS", 20),
+                ("DU-BIA", "Bia", "DU", 30), ("DU-BIA-VANG", "Bia vàng", "DU-BIA", 10), ("DU-BIA-DEN", "Bia đen", "DU-BIA", 20),
+                ("DU-SUA", "Sữa", "DU", 40), ("DU-SUA-TUOI", "Sữa tươi", "DU-SUA", 10),
+                ("DU-SUA-TUOI-CD", "Có đường", "DU-SUA-TUOI", 10), ("DU-SUA-TUOI-KD", "Không đường", "DU-SUA-TUOI", 20),
+                ("DU-SUA-HAT", "Sữa hạt", "DU-SUA", 20),
+                ("TP", "Thực phẩm", null, 20), ("TP-MI", "Mì ăn liền", "TP", 10), ("TP-MI-GOI", "Mì gói", "TP-MI", 10),
+                ("TP-BK", "Bánh kẹo", "TP", 20), ("TP-BK-BANH", "Bánh", "TP-BK", 10), ("TP-BK-KEO", "Kẹo", "TP-BK", 20),
+                ("TP-GV", "Gia vị", "TP", 30), ("TP-GV-KHO", "Gia vị khô", "TP-GV", 10), ("TP-GV-NUOC", "Gia vị nước", "TP-GV", 20)
+            };
+            foreach (var (code, name, parent, sort) in rows)
+                await Insert(new ProductHierarchy(Id<ProductHierarchy>(code))
+                {
+                    Code = code, Name = name, ParentId = parent is null ? null : Id<ProductHierarchy>(parent),
+                    Level = parent is null ? 1 : rows.First(x => x.Code == parent).Parent is null ? 2 : Level(parent) + 1,
+                    SortOrder = sort
+                });
+
+            var leafByProduct = new[]
+            {
+                "DU-NGK-TRA", "DU-NGK-LON", "DU-NGK-LON", "DU-NGK-TRA", "DU-NS-NHO", "DU-NS-LON", "DU-BIA-VANG", "DU-BIA-DEN",
+                "DU-SUA-TUOI-CD", "DU-SUA-TUOI-KD", "DU-SUA-HAT", "TP-MI-GOI", "TP-MI-GOI", "TP-MI-GOI", "TP-BK-BANH", "TP-BK-KEO",
+                "TP-BK-BANH", "TP-GV-KHO", "TP-GV-NUOC", "TP-GV-KHO"
+            };
+            var products = await Repo<Product>().GetListAsync(x => x.Code.StartsWith("SP"));
+            var conversions = await Repo<ProductUom>().GetListAsync();
+            var thung = Id<UnitOfMeasure>("THUNG");
+            for (var index = 1; index <= 20; index++)
+            {
+                var code = ProductCode(index);
+                var product = products.FirstOrDefault(x => x.Code == code);
+                if (product is null) continue;
+                if (product.ProductHierarchyId is null) product.ProductHierarchyId = Id<ProductHierarchy>(leafByProduct[index - 1]);
+                if (product.SalesUomId is null) product.SalesUomId = product.BaseUomId;
+                if (product.PurchaseUomId is null)
+                    product.PurchaseUomId = conversions.Any(x => x.ProductId == product.Id && x.UomId == thung) ? thung : product.BaseUomId;
+                await Repo<Product>().UpdateAsync(product);
+            }
+
+            static int Level(string code) => code.Count(x => x == '-') + 1;
+        });
 
     private async Task SeedDistributionAsync()
     {

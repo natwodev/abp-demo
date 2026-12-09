@@ -34,7 +34,7 @@ public partial class PromotionApplicationTests : AbpDemoEntityFrameworkCoreTestB
         Assert.Equal(5, seeded.TotalCount);
         Assert.Equal(20, (await lookups.GetProductsAsync()).Count);
         Assert.Equal(15, (await lookups.GetCustomersAsync()).Count);
-        Assert.Equal(15, (await lookups.GetDimensionsAsync(PromotionType.L)).Count);
+        Assert.Equal(16, (await lookups.GetDimensionsAsync(PromotionType.L)).Count);
         Assert.Equal(2, (await promotions.GetPresetsAsync()).Count);
 
         await GetRequiredService<IPromotionApprovalSetupAppService>().UpdateLevelsAsync(new([]));

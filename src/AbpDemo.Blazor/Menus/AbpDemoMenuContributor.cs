@@ -54,7 +54,13 @@ public class AbpDemoMenuContributor : IMenuContributor
             .AddItem(new ApplicationMenuItem(AbpDemoMenus.Customers, l["Menu:Customers"],
                 "/catalog/customers", order: 3).RequirePermissions(AbpDemoPermissions.Customers.Default))
             .AddItem(new ApplicationMenuItem(AbpDemoMenus.Numberings, l["Menu:Numberings"],
-                "/catalog/numberings", order: 4).RequirePermissions(AbpDemoPermissions.Numberings.Default)));
+                "/catalog/numberings", order: 4).RequirePermissions(AbpDemoPermissions.Numberings.Default))
+            .AddItem(new ApplicationMenuItem(AbpDemoMenus.ProductHierarchies, l["Menu:ProductHierarchies"],
+                "/catalog/product-hierarchy", order: 5).RequirePermissions(AbpDemoPermissions.ProductHierarchies.Default))
+            .AddItem(new ApplicationMenuItem(AbpDemoMenus.UnitsOfMeasure, l["Menu:UnitsOfMeasure"],
+                "/catalog/uoms", order: 6).RequirePermissions(AbpDemoPermissions.UnitsOfMeasure.Default))
+            .AddItem(new ApplicationMenuItem(AbpDemoMenus.Products, l["Menu:Products"],
+                "/catalog/products", order: 7).RequirePermissions(AbpDemoPermissions.Products.Default)));
 
         //Administration
         var administration = context.Menu.GetAdministration();

@@ -65,7 +65,7 @@ public static class PromotionRules
         TryParseTime(code, out var time) ? time.ToString("HH:mm", CultureInfo.InvariantCulture) : code;
 
     public static bool IsProductDimension(string? dimension) =>
-        dimension is "PRODUCT" or "PRODUCT_CLASS" or "PRODUCT_GROUP";
+        dimension is "PRODUCT" or "PRODUCT_CLASS" or "PRODUCT_HIERARCHY" or "PRODUCT_GROUP";
 
     /// <summary>Cây không có điều kiện nào (chỉ có nhóm rỗng) nghĩa là chương trình áp cho mọi đơn.</summary>
     public static bool HasConditions(RuleNode? node) => node is not null &&
@@ -87,6 +87,7 @@ public static class PromotionRules
         Flat("LOCATION", "IN", "NOT_IN"),
         new("PRODUCT", DimensionType.Flat, ProductBasedType.Product, ["IN", "NOT_IN", "MATCH", "EXISTS"], ["G", "L"]),
         new("PRODUCT_CLASS", DimensionType.Hierarchy, ProductBasedType.None, ["IN", "NOT_IN", "MATCH", "EXISTS"], ["G", "L"]),
+        new("PRODUCT_HIERARCHY", DimensionType.Hierarchy, ProductBasedType.None, ["IN", "NOT_IN", "MATCH", "EXISTS"], ["G", "L"]),
         new("PRODUCT_GROUP", DimensionType.ManyToMany, ProductBasedType.ProductGroup, ["IN", "NOT_IN"], ["D", "G", "L"]),
         Flat("PROMOTION_CHANNEL", "IN", "NOT_IN"),
         new("SALES_CHANNEL", DimensionType.Hierarchy, ProductBasedType.None, ["IN", "NOT_IN", "MATCH", "EXISTS"], ["D", "G", "L"]),

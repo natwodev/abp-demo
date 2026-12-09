@@ -13,6 +13,94 @@ public class CatalogListInput : PagedResultRequestDto
     public string? Search { get; set; }
 }
 
+public sealed class ProductListInput : CatalogListInput
+{
+    public Guid? ProductClassId { get; set; }
+    public Guid? ProductHierarchyId { get; set; }
+    public bool? IsActive { get; set; }
+}
+
+public sealed record ProductHierarchyDto(Guid Id, string Code, string Name, string? Name2, Guid? ParentId,
+    int Level, int SortOrder, int ProductCount, DateTime CreationTime);
+
+public sealed class SaveProductHierarchyDto
+{
+    public string Code { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string? Name2 { get; set; }
+    public Guid? ParentId { get; set; }
+    public int SortOrder { get; set; }
+}
+
+public sealed record ProductHierarchyExcelDto(string FileName, byte[] Content);
+
+public interface IProductHierarchyAppService : IApplicationService
+{
+    Task<IReadOnlyList<ProductHierarchyDto>> GetTreeAsync(string? search = null);
+    Task<ProductHierarchyDto> CreateAsync(SaveProductHierarchyDto input);
+    Task<ProductHierarchyDto> UpdateAsync(Guid id, SaveProductHierarchyDto input);
+    Task DeleteAsync(Guid id);
+    Task<PagedResultDto<ProductDto>> GetProductsAsync(Guid id, CatalogListInput input);
+    Task<ProductHierarchyExcelDto> ExportAsync();
+}
+
+public sealed record UnitOfMeasureDto(Guid Id, string Code, string Name);
+
+public sealed class SaveUnitOfMeasureDto
+{
+    public string Code { get; set; } = "";
+    public string Name { get; set; } = "";
+}
+
+public interface IUnitOfMeasureAppService : IApplicationService
+{
+    Task<PagedResultDto<UnitOfMeasureDto>> GetListAsync(CatalogListInput input);
+    Task<UnitOfMeasureDto> CreateAsync(SaveUnitOfMeasureDto input);
+    Task<UnitOfMeasureDto> UpdateAsync(Guid id, SaveUnitOfMeasureDto input);
+    Task DeleteAsync(Guid id);
+}
+
+public sealed record ProductUomDto(Guid Id, Guid UomId, string UomCode, string UomName, decimal ConversionRate,
+    bool IsBase);
+
+public sealed record ProductDto(Guid Id, string Code, string Name, Guid ProductClassId, string ProductClass,
+    Guid? ProductHierarchyId, string? ProductHierarchy, Guid BaseUomId, string BaseUom, Guid? SalesUomId,
+    string? SalesUom, Guid? PurchaseUomId, string? PurchaseUom, decimal SalesPrice, bool IsActive,
+    IReadOnlyList<ProductUomDto>? Uoms = null);
+
+public sealed class SaveProductUomDto
+{
+    public Guid UomId { get; set; }
+    public decimal ConversionRate { get; set; }
+}
+
+public sealed class SaveProductDto
+{
+    public string Code { get; set; } = "";
+    public string Name { get; set; } = "";
+    public Guid ProductClassId { get; set; }
+    public Guid? ProductHierarchyId { get; set; }
+    public Guid BaseUomId { get; set; }
+    public Guid? SalesUomId { get; set; }
+    public Guid? PurchaseUomId { get; set; }
+    public decimal SalesPrice { get; set; }
+    public bool IsActive { get; set; } = true;
+    public List<SaveProductUomDto> Uoms { get; set; } = [];
+}
+
+public sealed record ProductLookupsDto(IReadOnlyList<PromotionLookupDto> ProductClasses,
+    IReadOnlyList<PromotionLookupDto> Hierarchies, IReadOnlyList<PromotionLookupDto> Units);
+
+public interface IProductAppService : IApplicationService
+{
+    Task<PagedResultDto<ProductDto>> GetListAsync(ProductListInput input);
+    Task<ProductDto> GetAsync(Guid id);
+    Task<ProductLookupsDto> GetLookupsAsync();
+    Task<ProductDto> CreateAsync(SaveProductDto input);
+    Task<ProductDto> UpdateAsync(Guid id, SaveProductDto input);
+    Task DeleteAsync(Guid id);
+}
+
 public interface IOrderTypeAppService : IApplicationService
 {
     Task<PagedResultDto<OrderTypeDto>> GetListAsync(CatalogListInput input);

@@ -33,6 +33,7 @@ public class AbpDemoDbContext :
     public DbSet<NumberingCounter> NumberingCounters { get; set; }
     public DbSet<OrderType> OrderTypes { get; set; }
     public DbSet<UnitOfMeasure> UnitOfMeasures { get; set; }
+    public DbSet<ProductHierarchy> ProductHierarchies { get; set; }
     public DbSet<ProductClass> ProductClasses { get; set; }
     public DbSet<Product> Products { get; set; }
     public DbSet<ProductUom> ProductUoms { get; set; }

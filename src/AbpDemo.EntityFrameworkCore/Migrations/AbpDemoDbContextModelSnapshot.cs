@@ -236,9 +236,18 @@ namespace AbpDemo.Migrations
                     b.Property<Guid>("ProductClassId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("ProductHierarchyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("PurchaseUomId")
+                        .HasColumnType("uuid");
+
                     b.Property<decimal>("SalesPrice")
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)");
+
+                    b.Property<Guid?>("SalesUomId")
+                        .HasColumnType("uuid");
 
                     b.HasKey("Id");
 
@@ -248,6 +257,12 @@ namespace AbpDemo.Migrations
                         .IsUnique();
 
                     b.HasIndex("ProductClassId");
+
+                    b.HasIndex("ProductHierarchyId");
+
+                    b.HasIndex("PurchaseUomId");
+
+                    b.HasIndex("SalesUomId");
 
                     b.ToTable("AppProduct", (string)null);
                 });
@@ -322,6 +337,60 @@ namespace AbpDemo.Migrations
                         .IsUnique();
 
                     b.ToTable("AppProductGroupItem", (string)null);
+                });
+
+            modelBuilder.Entity("AbpDemo.Catalog.ProductHierarchy", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<DateTime>("CreationTime")
+                        .HasColumnType("timestamp without time zone")
+                        .HasColumnName("CreationTime");
+
+                    b.Property<Guid?>("CreatorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("CreatorId");
+
+                    b.Property<DateTime?>("LastModificationTime")
+                        .HasColumnType("timestamp without time zone")
+                        .HasColumnName("LastModificationTime");
+
+                    b.Property<Guid?>("LastModifierId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("LastModifierId");
+
+                    b.Property<int>("Level")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<string>("Name2")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<Guid?>("ParentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Code")
+                        .IsUnique();
+
+                    b.HasIndex("ParentId");
+
+                    b.ToTable("AppProductHierarchy", (string)null);
                 });
 
             modelBuilder.Entity("AbpDemo.Catalog.ProductUom", b =>
@@ -3689,6 +3758,21 @@ namespace AbpDemo.Migrations
                         .HasForeignKey("ProductClassId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("AbpDemo.Catalog.ProductHierarchy", null)
+                        .WithMany()
+                        .HasForeignKey("ProductHierarchyId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("AbpDemo.Catalog.UnitOfMeasure", null)
+                        .WithMany()
+                        .HasForeignKey("PurchaseUomId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("AbpDemo.Catalog.UnitOfMeasure", null)
+                        .WithMany()
+                        .HasForeignKey("SalesUomId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("AbpDemo.Catalog.ProductClass", b =>
@@ -3712,6 +3796,14 @@ namespace AbpDemo.Migrations
                         .HasForeignKey("ProductId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("AbpDemo.Catalog.ProductHierarchy", b =>
+                {
+                    b.HasOne("AbpDemo.Catalog.ProductHierarchy", null)
+                        .WithMany()
+                        .HasForeignKey("ParentId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("AbpDemo.Catalog.ProductUom", b =>

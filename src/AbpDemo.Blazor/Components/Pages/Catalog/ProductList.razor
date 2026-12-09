@@ -1,0 +1,108 @@
+@page "/catalog/products"
+@attribute [Authorize(AbpDemoPermissions.Products.Default)]
+@inherits PromotionUiComponent
+@inject IProductAppService Products
+
+<PageTitle>@L["Menu:Products"]</PageTitle>
+<div class="promo-page product-page">
+    <header class="promo-header"><h1>@L["Menu:Products"]</h1>
+        <div class="promo-actions"><button type="button" class="btn btn-primary btn-sm" data-test-id="prod-new" @onclick="NewAsync">@L["CatalogUI:Add"]</button></div>
+    </header>
+    @if (Error is not null) { <div class="alert alert-danger" role="alert">@Error</div> }
+    @if (Notice is not null) { <div class="alert alert-success" role="status">@Notice</div> }
+    <section class="promo-card promo-content">
+        <form class="promo-filters" @onsubmit="LoadAsync" @onsubmit:preventDefault>
+            <input class="form-control form-control-sm" type="search" placeholder="@L["CatalogUI:SearchHint"]" @bind="Search" data-test-id="prod-search" />
+            <select class="form-select form-select-sm" @bind="ClassFilter"><option value="">@L["ProductUI:AllClasses"]</option>@foreach (var item in Lookups.ProductClasses) { <option value="@item.Id">@item.Code · @item.Name</option> }</select>
+            <ProductHierarchyPicker Rows="Lookups.Hierarchies" Value="HierarchyFilter" ValueChanged="SetHierarchyFilter" EmptyText="ProductUI:AllHierarchies" TestId="prod-hierarchy-filter" />
+            <select class="form-select form-select-sm" @bind="ActiveFilter"><option value="">@L["ProductUI:AllStatuses"]</option><option value="true">@L["CatalogUI:IsActive"]</option><option value="false">@L["ProductUI:Inactive"]</option></select>
+            <button type="submit" class="btn btn-outline-primary btn-sm">@L["PromoUI:Search"]</button>
+        </form>
+        <div class="promo-table-wrap" data-test-id="prod-grid"><table class="table table-sm table-hover catalog-grid product-grid"><thead><tr>
+            <th>@L["ProductUI:ProductCode"]</th><th>@L["PromoUI:Name"]</th><th>@L["ProductUI:Hierarchy"]</th><th>@L["ProductUI:ProductClass"]</th>
+            <th>@L["ProductUI:BaseUom"]</th><th>@L["ProductUI:SalesUom"]</th><th>@L["ProductUI:PurchaseUom"]</th><th>@L["ProductUI:ReferencePrice"]</th><th>@L["CatalogUI:IsActive"]</th><th>@L["PromoUI:Actions"]</th>
+        </tr></thead><tbody>
+        @foreach (var row in Rows) { <tr @key="row.Id"><th>@row.Code</th><td>@row.Name</td><td>@row.ProductHierarchy</td><td>@row.ProductClass</td><td>@row.BaseUom</td><td>@(row.SalesUom ?? row.BaseUom)</td><td>@(row.PurchaseUom ?? row.BaseUom)</td><td class="promo-num">@row.SalesPrice.ToString("N0")</td><td>@YesNo(row.IsActive)</td><td class="catalog-actions"><button class="btn btn-outline-primary btn-sm" type="button" @onclick="() => EditAsync(row.Id)">@L["CatalogUI:Edit"]</button><button class="btn btn-outline-danger btn-sm" type="button" @onclick="() => DeleteAsync(row)">@L["CatalogUI:Delete"]</button></td></tr> }
+        @if (Rows.Count == 0) { <tr><td colspan="10">@L[Busy ? "PromoUI:Loading" : "PromoUI:NoResults"]</td></tr> }
+        </tbody></table></div>
+        <PromoPager Total="Total" Skip="Skip" Size="20" Disabled="Busy" Go="GoAsync" />
+    </section>
+</div>
+
+@if (Draft is not null)
+{
+    <Modal Visible="true" Closing="CloseModal"><ModalContent Centered Size="ModalSize.ExtraLarge"><ModalHeader><ModalTitle>@(EditingId is null ? L["ProductUI:NewProduct"] : L["ProductUI:EditProduct"])</ModalTitle><CloseButton Clicked="Close" /></ModalHeader><ModalBody>
+        <form id="product-form" class="promo-import-form product-form product-dialog" @onsubmit="SaveAsync" @onsubmit:preventDefault>
+            @if (Error is not null) { <div class="alert alert-danger">@Error</div> }
+            <div class="product-tabs"><button type="button" class="@GeneralTabClass" @onclick="ShowGeneral">@L["ProductUI:General"]</button><button type="button" class="@UomTabClass" data-test-id="prod-tab-uom" @onclick="ShowUom">@L["ProductUI:Conversions"]</button></div>
+            @if (Tab == "general")
+            {
+                <div class="promo-dialog-fields"><label>@L["ProductUI:ProductCode"] *<input class="form-control text-uppercase" maxlength="32" required disabled="@(EditingId is not null)" data-test-id="prod-code" @bind="Draft.Code" @bind:event="oninput" /></label>
+                <label>@L["PromoUI:Name"] *<input class="form-control" maxlength="255" required data-test-id="prod-name" @bind="Draft.Name" @bind:event="oninput" /></label>
+                <label>@L["ProductUI:ProductClass"] *<select class="form-select" @bind="Draft.ProductClassId" required><option value="@Guid.Empty">@L["PromoUI:Select"]</option>@foreach (var item in Lookups.ProductClasses) { <option value="@item.Id">@item.Code · @item.Name</option> }</select></label>
+                <ProductHierarchyPicker Rows="Lookups.Hierarchies" Value="Draft.ProductHierarchyId" ValueChanged="SetDraftHierarchy" Label="@HierarchyRequiredLabel" TestId="prod-hierarchy" AllowEmpty="false" Small="false" />
+                <label>@L["ProductUI:ReferencePrice"]<input class="form-control" type="number" min="0" step="0.01" @bind="Draft.SalesPrice" /></label>
+                <label class="promo-check"><input type="checkbox" @bind="Draft.IsActive" /> @L["CatalogUI:IsActive"]</label></div>
+            }
+            else
+            {
+                <div class="promo-dialog-fields product-uom-head"><label>@L["ProductUI:BaseUom"] *<select class="form-select" disabled="@(EditingId is not null)" value="@Draft.BaseUomId" @onchange="BaseChanged"><option value="@Guid.Empty">@L["PromoUI:Select"]</option>@foreach (var item in Lookups.Units) { <option value="@item.Id">@item.Code · @item.Name</option> }</select></label>
+                <label>@L["ProductUI:SalesUom"] *<select class="form-select" @bind="Draft.SalesUomId">@foreach (var item in ConfiguredUnits()) { <option value="@item.Id">@item.Code · @item.Name</option> }</select></label>
+                <label>@L["ProductUI:PurchaseUom"] *<select class="form-select" @bind="Draft.PurchaseUomId">@foreach (var item in ConfiguredUnits()) { <option value="@item.Id">@item.Code · @item.Name</option> }</select></label></div>
+                <div class="promo-table-wrap"><table class="table table-sm product-uom-grid"><thead><tr><th>@L["ProductUI:FromUom"] *</th><th>@L["ProductUI:ToBase"]</th><th>@L["ProductUI:ConversionRate"]</th><th></th></tr></thead><tbody>
+                @for (var index = 0; index < Draft.Uoms.Count; index++) { var row = Draft.Uoms[index]; var baseRow = row.UomId == Draft.BaseUomId; <tr @key="row.Key"><td><select class="form-select form-select-sm" disabled="@baseRow" @bind="row.UomId">@foreach (var item in AvailableConversionUnits(row.UomId)) { <option value="@item.Id">@item.Code · @item.Name</option> }</select></td><td>@BaseUnitName()</td><td><input class="form-control form-control-sm" type="number" min="0.0001" step="0.0001" disabled="@baseRow" @bind="row.ConversionRate" /></td><td>@if (!baseRow) { <button type="button" class="btn btn-outline-danger btn-sm" @onclick="() => RemoveUom(row)">@L["CatalogUI:Delete"]</button> }</td></tr> }
+                </tbody></table></div><button type="button" class="btn btn-outline-primary btn-sm" disabled="@(!AvailableConversionUnits().Any())" @onclick="AddUom">@L["ProductUI:AddConversion"]</button><p class="text-body-secondary small">@L["ProductUI:ConversionHint"]</p>
+            }
+        </form>
+    </ModalBody><ModalFooter><button type="button" class="btn btn-outline-secondary" @onclick="Close">@L["CatalogUI:Cancel"]</button><button type="submit" form="product-form" class="btn btn-primary" data-test-id="prod-save">@L["PromoUI:Save"]</button></ModalFooter></ModalContent></Modal>
+}
+
+@code {
+    private IReadOnlyList<ProductDto> Rows { get; set; } = [];
+    private ProductLookupsDto Lookups { get; set; } = new([], [], []);
+    private ProductDraft? Draft { get; set; }
+    private Guid? EditingId { get; set; }
+    private string Tab { get; set; } = "general";
+    private string? Search { get; set; }
+    private Guid? ClassFilter { get; set; }
+    private Guid? HierarchyFilter { get; set; }
+    private bool? ActiveFilter { get; set; }
+    private int Skip { get; set; }
+    private long Total { get; set; }
+    private string? Notice { get; set; }
+
+    protected override Task OnInitializedAsync() => RunAsync(async () => { Lookups = await Products.GetLookupsAsync(); await ReadAsync(0); });
+    private Task LoadAsync() => RunAsync(() => ReadAsync(0));
+    private Task GoAsync(int skip) => RunAsync(() => ReadAsync(skip));
+    private async Task ReadAsync(int skip) { var page = await Products.GetListAsync(new() { Search = Search, ProductClassId = ClassFilter, ProductHierarchyId = HierarchyFilter, IsActive = ActiveFilter, SkipCount = skip, MaxResultCount = 20 }); Rows = page.Items; Total = page.TotalCount; Skip = skip; }
+    private async Task SetHierarchyFilter(Guid? id) { HierarchyFilter = id; await LoadAsync(); }
+    private Task SetDraftHierarchy(Guid? id) { if (Draft is not null) Draft.ProductHierarchyId = id; return Task.CompletedTask; }
+    private Task NewAsync() => RunAsync(() => { var baseUnit = Lookups.Units.FirstOrDefault(); Draft = new() { ProductClassId = Lookups.ProductClasses.FirstOrDefault()?.Id ?? Guid.Empty, BaseUomId = baseUnit?.Id ?? Guid.Empty, SalesUomId = baseUnit?.Id ?? Guid.Empty, PurchaseUomId = baseUnit?.Id ?? Guid.Empty }; EnsureBase(); return Task.CompletedTask; });
+    private Task EditAsync(Guid id) => RunAsync(async () => { var product = await Products.GetAsync(id); EditingId = id; Draft = ProductDraft.From(product); Tab = "general"; });
+    private async Task DeleteAsync(ProductDto row) { if (!await Browser.InvokeAsync<bool>("confirm", L["CatalogUI:ConfirmDelete", row.Name].Value)) return; await RunAsync(async () => { await Products.DeleteAsync(row.Id); Notice = L["CatalogUI:Deleted"]; await ReadAsync(Skip); }); }
+    private Task SaveAsync() => RunAsync(async () => { if (Draft is null) return; var input = Draft.ToInput(); if (EditingId is null) await Products.CreateAsync(input); else await Products.UpdateAsync(EditingId.Value, input); Draft = null; Notice = L["CatalogUI:Saved"]; await ReadAsync(Skip); });
+    private void Close() { Draft = null; Error = null; }
+    private Task CloseModal(ModalClosingEventArgs args) { Close(); return Task.CompletedTask; }
+    private void BaseChanged(ChangeEventArgs args) { if (Draft is null || !Guid.TryParse(args.Value?.ToString(), out var id)) return; Draft.BaseUomId = id; Draft.SalesUomId = id; Draft.PurchaseUomId = id; EnsureBase(); }
+    private void EnsureBase() { if (Draft is null || Draft.BaseUomId == Guid.Empty) return; Draft.Uoms.RemoveAll(x => x.UomId == Draft.BaseUomId); Draft.Uoms.Insert(0, new() { UomId = Draft.BaseUomId, ConversionRate = 1 }); }
+    private IEnumerable<PromotionLookupDto> AvailableConversionUnits(Guid? including = null)
+    {
+        if (Draft is not { } draft)
+            return [];
+        if (including == draft.BaseUomId)
+            return Lookups.Units.Where(x => x.Id == draft.BaseUomId);
+        return Lookups.Units.Where(x => x.Id != draft.BaseUomId && (x.Id == including || draft.Uoms.All(row => row.UomId != x.Id)));
+    }
+    private IEnumerable<PromotionLookupDto> ConfiguredUnits() => Lookups.Units.Where(x => Draft?.Uoms.Any(row => row.UomId == x.Id) == true);
+    private void AddUom() { var unit = AvailableConversionUnits().FirstOrDefault(); if (unit?.Id is { } id && Draft is not null) Draft.Uoms.Add(new() { UomId = id, ConversionRate = 1 }); }
+    private void RemoveUom(ProductUomDraft row) => Draft?.Uoms.Remove(row);
+    private string BaseUnitName() => Lookups.Units.FirstOrDefault(x => x.Id == Draft?.BaseUomId)?.Name ?? "";
+    private string HierarchyRequiredLabel => L["ProductUI:Hierarchy"].Value + " *";
+    private string GeneralTabClass => "btn " + (Tab == "general" ? "btn-primary" : "btn-outline-primary");
+    private string UomTabClass => "btn " + (Tab == "uom" ? "btn-primary" : "btn-outline-primary");
+    private void ShowGeneral() => Tab = "general";
+    private void ShowUom() => Tab = "uom";
+    private string YesNo(bool value) => L[value ? "CatalogUI:Yes" : "CatalogUI:No"];
+    private sealed class ProductDraft { public string Code { get; set; } = ""; public string Name { get; set; } = ""; public Guid ProductClassId { get; set; } public Guid? ProductHierarchyId { get; set; } public Guid BaseUomId { get; set; } public Guid? SalesUomId { get; set; } public Guid? PurchaseUomId { get; set; } public decimal SalesPrice { get; set; } public bool IsActive { get; set; } = true; public List<ProductUomDraft> Uoms { get; set; } = []; public static ProductDraft From(ProductDto x) => new() { Code = x.Code, Name = x.Name, ProductClassId = x.ProductClassId, ProductHierarchyId = x.ProductHierarchyId, BaseUomId = x.BaseUomId, SalesUomId = x.SalesUomId ?? x.BaseUomId, PurchaseUomId = x.PurchaseUomId ?? x.BaseUomId, SalesPrice = x.SalesPrice, IsActive = x.IsActive, Uoms = x.Uoms?.Select(y => new ProductUomDraft { UomId = y.UomId, ConversionRate = y.ConversionRate }).ToList() ?? [] }; public SaveProductDto ToInput() => new() { Code = Code, Name = Name, ProductClassId = ProductClassId, ProductHierarchyId = ProductHierarchyId, BaseUomId = BaseUomId, SalesUomId = SalesUomId, PurchaseUomId = PurchaseUomId, SalesPrice = SalesPrice, IsActive = IsActive, Uoms = Uoms.Select(x => new SaveProductUomDto { UomId = x.UomId, ConversionRate = x.ConversionRate }).ToList() }; }
+    private sealed class ProductUomDraft { public Guid Key { get; } = Guid.NewGuid(); public Guid UomId { get; set; } public decimal ConversionRate { get; set; } }
+}

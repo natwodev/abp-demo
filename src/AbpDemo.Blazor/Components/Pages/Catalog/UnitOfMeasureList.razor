@@ -1,0 +1,37 @@
+@page "/catalog/uoms"
+@attribute [Authorize(AbpDemoPermissions.UnitsOfMeasure.Default)]
+@inherits CatalogPage<UnitOfMeasureDto, SaveUnitOfMeasureDto>
+@inject IUnitOfMeasureAppService Units
+
+<CatalogScreen Page="this" Title="@L["Menu:UnitsOfMeasure"]" NewTitle="@L["ProductUI:NewUom"]"
+               EditTitle="@L["ProductUI:EditUom"]" Columns="3">
+    <Head><th scope="col">@L["PromoUI:Code"]</th><th scope="col">@L["PromoUI:Name"]</th></Head>
+    <Rows>
+        @foreach (var item in Items)
+        {
+            <tr @key="item.Id"><th scope="row">@item.Code</th><td>@item.Name</td><td class="catalog-actions">
+                @if (CanUpdate) { <button type="button" class="btn btn-outline-primary btn-sm" @onclick="() => EditRow(item)">@L["CatalogUI:Edit"]</button> }
+                @if (CanDelete) { <button type="button" class="btn btn-outline-danger btn-sm" @onclick="() => DeleteAsync(item.Id, item.Name)">@L["CatalogUI:Delete"]</button> }
+            </td></tr>
+        }
+    </Rows>
+    <Fields>
+        @if (Draft is { } draft)
+        {
+            <label>@L["PromoUI:Code"] *<input class="form-control form-control-sm text-uppercase" maxlength="32" required
+                data-test-id="uom-code" disabled="@(!IsNew)" @bind="draft.Code" @bind:event="oninput" /></label>
+            <label>@L["PromoUI:Name"] *<input class="form-control form-control-sm" maxlength="255" required
+                data-test-id="uom-name" @bind="draft.Name" @bind:event="oninput" /></label>
+        }
+    </Fields>
+</CatalogScreen>
+
+@code {
+    protected override string Permission => AbpDemoPermissions.UnitsOfMeasure.Default;
+    protected override Task<PagedResultDto<UnitOfMeasureDto>> FetchAsync(CatalogListInput input) => Units.GetListAsync(input);
+    protected override SaveUnitOfMeasureDto NewDraft() => new();
+    protected override SaveUnitOfMeasureDto DraftOf(UnitOfMeasureDto item) => new() { Code = item.Code, Name = item.Name };
+    protected override Task StoreAsync(Guid? id, SaveUnitOfMeasureDto draft) => id is null ? Units.CreateAsync(draft) : Units.UpdateAsync(id.Value, draft);
+    protected override Task RemoveAsync(Guid id) => Units.DeleteAsync(id);
+    private void EditRow(UnitOfMeasureDto item) => Edit(item.Id, item);
+}

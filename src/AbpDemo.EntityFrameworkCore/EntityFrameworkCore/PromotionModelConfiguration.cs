@@ -47,6 +47,16 @@ internal static class PromotionModelConfiguration
             b.HasIndex(x => x.Code).IsUnique();
         });
 
+        Table<ProductHierarchy>(builder, "ProductHierarchy", b =>
+        {
+            b.Property(x => x.Code).HasMaxLength(ProductHierarchy.MaxCodeLength).IsRequired();
+            b.Property(x => x.Name).HasMaxLength(ProductHierarchy.MaxNameLength).IsRequired();
+            b.Property(x => x.Name2).HasMaxLength(ProductHierarchy.MaxNameLength);
+            b.HasIndex(x => x.Code).IsUnique();
+            b.HasIndex(x => x.ParentId);
+            b.HasOne<ProductHierarchy>().WithMany().HasForeignKey(x => x.ParentId).OnDelete(DeleteBehavior.Restrict);
+        });
+
         Table<ProductClass>(builder, "ProductClass", b =>
         {
             b.Property(x => x.Code).HasMaxLength(32).IsRequired();
@@ -61,7 +71,10 @@ internal static class PromotionModelConfiguration
             b.Property(x => x.Name).HasMaxLength(255).IsRequired();
             b.HasIndex(x => x.Code).IsUnique();
             b.HasOne<ProductClass>().WithMany().HasForeignKey(x => x.ProductClassId).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<ProductHierarchy>().WithMany().HasForeignKey(x => x.ProductHierarchyId).OnDelete(DeleteBehavior.Restrict);
             b.HasOne<UnitOfMeasure>().WithMany().HasForeignKey(x => x.BaseUomId).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<UnitOfMeasure>().WithMany().HasForeignKey(x => x.SalesUomId).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<UnitOfMeasure>().WithMany().HasForeignKey(x => x.PurchaseUomId).OnDelete(DeleteBehavior.Restrict);
             b.Property(x => x.SalesPrice).HasPrecision(18, 2);
         });
 

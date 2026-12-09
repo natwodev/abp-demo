@@ -37,6 +37,7 @@ public class PromotionLookupAppService : AbpDemoAppService, IPromotionLookupAppS
             "LOCATION" => await List<WarehouseLocation>(x => new(x.Id, x.Code, x.Name)),
             "PRODUCT" => await GetProductsAsync(),
             "PRODUCT_CLASS" => await List<ProductClass>(x => new(x.Id, x.Code, x.Name, x.ParentId)),
+            "PRODUCT_HIERARCHY" => await List<ProductHierarchy>(x => new(x.Id, x.Code, x.Name, x.ParentId)),
             "PRODUCT_GROUP" => await List<ProductGroup>(x => new(x.Id, x.Code, x.Name)),
             "PROMOTION_CHANNEL" => await List<PromotionChannel>(x => new(x.Id, x.Code, x.Name)),
             "SALES_CHANNEL" => await List<SalesChannel>(x => new(x.Id, x.Code, x.Name, x.ParentId)),
@@ -49,7 +50,7 @@ public class PromotionLookupAppService : AbpDemoAppService, IPromotionLookupAppS
         };
         if (dimension == "DAY_OF_WEEK")
             return rows.Where(x => Matches(x, search)).ToList();
-        if (dimension is not ("PRODUCT_CLASS" or "SALES_CHANNEL" or "TERRITORY") || string.IsNullOrWhiteSpace(search))
+        if (dimension is not ("PRODUCT_CLASS" or "PRODUCT_HIERARCHY" or "SALES_CHANNEL" or "TERRITORY") || string.IsNullOrWhiteSpace(search))
             return Filter(rows, search);
 
         var entries = rows.ToDictionary(x => x.Id!.Value);

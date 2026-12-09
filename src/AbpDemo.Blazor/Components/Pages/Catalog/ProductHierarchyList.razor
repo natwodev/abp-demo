@@ -1,0 +1,60 @@
+@page "/catalog/product-hierarchy"
+@attribute [Authorize(AbpDemoPermissions.ProductHierarchies.Default)]
+@inherits PromotionUiComponent
+@inject IProductHierarchyAppService Hierarchies
+
+<PageTitle>@L["Menu:ProductHierarchies"]</PageTitle>
+<div class="promo-page hierarchy-page">
+    <header class="promo-header"><h1>@L["Menu:ProductHierarchies"]</h1><div class="promo-actions"><button type="button" class="btn btn-primary btn-sm" data-test-id="pt-add-root" @onclick="AddRootAsync">@L["ProductUI:AddRoot"]</button><a class="btn btn-outline-primary btn-sm" data-test-id="pt-export" href="/api/catalog/product-hierarchy/export">@L["ProductUI:ExportExcel"]</a></div></header>
+    @if (Error is not null) { <div class="alert alert-danger" role="alert">@Error</div> }
+    @if (Notice is not null) { <div class="alert alert-success" role="status">@Notice</div> }
+    <div class="hierarchy-layout">
+        <section class="promo-card promo-content hierarchy-tree-panel"><div class="promo-toolbar"><input class="form-control form-control-sm" type="search" data-test-id="pt-search" placeholder="@L["CatalogUI:SearchHint"]" @bind="Search" @bind:event="oninput" /><span><button type="button" class="btn btn-outline-secondary btn-sm" @onclick="ExpandAll">@L["ProductUI:ExpandAll"]</button><button type="button" class="btn btn-outline-secondary btn-sm" @onclick="CollapseAll">@L["ProductUI:CollapseAll"]</button></span></div>
+            <div class="hierarchy-tree" role="tree" aria-label="@L["Menu:ProductHierarchies"]" data-test-id="pt-tree">
+            @foreach (var node in VisibleNodes()) { var hasChildren = Nodes.Any(x => x.ParentId == node.Row.Id); var expanded = Expanded.GetValueOrDefault(node.Row.Id, true); <div class="hierarchy-node @(Selected?.Id == node.Row.Id ? "selected" : "")" style="@($"--tree-depth:{node.Depth}")" role="treeitem" aria-level="@node.Row.Level" aria-expanded="@(hasChildren ? expanded : null)" data-test-id="pt-node" data-code="@node.Row.Code"><button type="button" class="hierarchy-node-button" title="@node.Row.Code · @node.Row.Name" @onkeydown="args => TreeKeyAsync(args, node.Row)" @onclick="() => SelectAsync(node.Row)"><span class="tree-chevron" @onclick:stopPropagation="true" @onclick="() => Toggle(node.Row.Id)">@(hasChildren ? (expanded ? "⌄" : "›") : "·")</span><span class="tree-level" title="@L["ProductUI:Level"] @node.Row.Level">C@(node.Row.Level)</span><strong>@node.Row.Code</strong><span class="tree-name">@node.Row.Name</span><small>@node.Row.ProductCount</small></button></div> }
+            @if (!VisibleNodes().Any()) { <p class="promo-empty">@L["PromoUI:NoResults"]</p> }
+            </div>
+        </section>
+        <section class="promo-card promo-content hierarchy-detail">
+            @if (Draft is null) { <p class="promo-empty">@L["ProductUI:ChooseHierarchy"]</p> }
+            else { <form id="hierarchy-form" class="promo-import-form" @onsubmit="SaveAsync" @onsubmit:preventDefault><div class="promo-dialog-fields"><label>@L["ProductUI:NodeCode"] *<input class="form-control text-uppercase" maxlength="50" required data-test-id="pt-code" disabled="@(Selected is not null)" @bind="Draft.Code" @bind:event="oninput" @bind:after="MarkDirty" /></label><label>@L["PromoUI:Name"] *<input class="form-control" maxlength="300" required data-test-id="pt-name" @bind="Draft.Name" @bind:event="oninput" @bind:after="MarkDirty" /></label><label>@L["ProductUI:Name2"]<input class="form-control" maxlength="300" data-test-id="pt-name2" @bind="Draft.Name2" @bind:event="oninput" @bind:after="MarkDirty" /></label><label>@L["ProductUI:Level"]<input class="form-control" readonly value="@Draft.Level" /></label><label>@L["ProductUI:Parent"]<input class="form-control" readonly value="@Draft.Parent" /></label><label>@L["ProductUI:SortOrder"]<input class="form-control" type="number" @bind="Draft.SortOrder" @bind:after="MarkDirty" /></label></div></form><div class="promo-actions"><button class="btn btn-primary btn-sm" type="submit" form="hierarchy-form" data-test-id="pt-save">@L["PromoUI:Save"]</button>@if (Selected is not null) { <button class="btn btn-outline-primary btn-sm" type="button" data-test-id="pt-add-child" @onclick="AddChildAsync">@L["ProductUI:AddChild"]</button><button class="btn btn-outline-danger btn-sm" type="button" data-test-id="pt-delete" @onclick="DeleteAsync">@L["CatalogUI:Delete"]</button> }</div> }
+            @if (Selected is not null) { <h2 class="mt-3">@L["ProductUI:ProductsBelow"]</h2><div class="promo-table-wrap" data-test-id="pt-products"><table class="table table-sm"><thead><tr><th>@L["ProductUI:ProductCode"]</th><th>@L["PromoUI:Name"]</th><th>@L["ProductUI:Hierarchy"]</th><th>@L["ProductUI:BaseUom"]</th></tr></thead><tbody>@foreach (var product in ProductRows) { <tr><th>@product.Code</th><td>@product.Name</td><td>@product.ProductHierarchy</td><td>@product.BaseUom</td></tr> }@if (ProductRows.Count == 0) { <tr><td colspan="4">@L["PromoUI:NoResults"]</td></tr> }</tbody></table></div><PromoPager Total="ProductTotal" Skip="ProductSkip" Size="20" Disabled="Busy" Go="LoadProductsAsync" /> }
+        </section>
+    </div>
+</div>
+
+@code {
+    private IReadOnlyList<ProductHierarchyDto> Nodes { get; set; } = [];
+    private ProductHierarchyDto? Selected { get; set; }
+    private HierarchyDraft? Draft { get; set; }
+    private IReadOnlyList<ProductDto> ProductRows { get; set; } = [];
+    private readonly Dictionary<Guid, bool> Expanded = [];
+    private string? Search { get; set; }
+    private string? Notice { get; set; }
+    private bool Dirty { get; set; }
+    private int ProductSkip { get; set; }
+    private long ProductTotal { get; set; }
+
+    protected override Task OnInitializedAsync() => RunAsync(async () => { await ReloadAsync(); });
+    private async Task ReloadAsync() { Nodes = await Hierarchies.GetTreeAsync(); foreach (var node in Nodes) Expanded.TryAdd(node.Id, true); if (Selected is { } selected) Selected = Nodes.FirstOrDefault(x => x.Id == selected.Id); }
+    private async Task SelectAsync(ProductHierarchyDto node) { if (Selected?.Id == node.Id) return; if (Dirty && !await Browser.InvokeAsync<bool>("confirm", L["ProductUI:DiscardChanges"].Value)) return; Selected = node; Draft = HierarchyDraft.From(node, Nodes); Dirty = false; await LoadProductsAsync(0); }
+    private Task AddRootAsync() => RunAsync(() => { Selected = null; Draft = new() { Level = 1, Parent = L["ProductUI:Root"].Value }; Dirty = false; return Task.CompletedTask; });
+    private async Task AddChildAsync() { if (Selected is null) return; if (Dirty && !await Browser.InvokeAsync<bool>("confirm", L["ProductUI:DiscardChanges"].Value)) return; Draft = new() { ParentId = Selected.Id, Level = Selected.Level + 1, Parent = $"{Selected.Code} · {Selected.Name}" }; Selected = null; Dirty = false; }
+    private Task SaveAsync() => RunAsync(async () => { if (Draft is null) return; var input = Draft.ToInput(); var saved = Selected is null ? await Hierarchies.CreateAsync(input) : await Hierarchies.UpdateAsync(Selected.Id, input); await ReloadAsync(); Selected = Nodes.Single(x => x.Id == saved.Id); Draft = HierarchyDraft.From(Selected, Nodes); Dirty = false; Notice = L["CatalogUI:Saved"]; await LoadProductsAsync(0); });
+    private async Task DeleteAsync() { if (Selected is not { } node || !await Browser.InvokeAsync<bool>("confirm", L["CatalogUI:ConfirmDelete", node.Name].Value)) return; await RunAsync(async () => { await Hierarchies.DeleteAsync(node.Id); Selected = null; Draft = null; ProductRows = []; Notice = L["CatalogUI:Deleted"]; await ReloadAsync(); }); }
+    private Task LoadProductsAsync(int skip) => RunAsync(async () => { if (Selected is null) return; var page = await Hierarchies.GetProductsAsync(Selected.Id, new() { SkipCount = skip, MaxResultCount = 20 }); ProductRows = page.Items; ProductTotal = page.TotalCount; ProductSkip = skip; });
+    private void Toggle(Guid id) => Expanded[id] = !Expanded.GetValueOrDefault(id, true);
+    private void ExpandAll() { foreach (var row in Nodes) Expanded[row.Id] = true; }
+    private void CollapseAll() { foreach (var row in Nodes) Expanded[row.Id] = false; }
+    private void MarkDirty() => Dirty = true;
+    private async Task TreeKeyAsync(KeyboardEventArgs args, ProductHierarchyDto row) { var visible = VisibleNodes().Select(x => x.Row).ToList(); var index = visible.FindIndex(x => x.Id == row.Id); if (args.Key == "ArrowDown" && index + 1 < visible.Count) await SelectAsync(visible[index + 1]); else if (args.Key == "ArrowUp" && index > 0) await SelectAsync(visible[index - 1]); else if (args.Key == "ArrowRight") Expanded[row.Id] = true; else if (args.Key == "ArrowLeft") Expanded[row.Id] = false; else if (args.Key == "Enter") await SelectAsync(row); }
+    private IEnumerable<(ProductHierarchyDto Row, int Depth)> VisibleNodes()
+    {
+        var all = Nodes.ToDictionary(x => x.Id); var children = Nodes.ToLookup(x => x.ParentId); var term = Fold(Search); var included = new HashSet<Guid>();
+        foreach (var node in Nodes.Where(x => string.IsNullOrWhiteSpace(term) || Fold(x.Code).Contains(term) || Fold(x.Name).Contains(term))) { var current = node; while (included.Add(current.Id) && current.ParentId is { } parent && all.TryGetValue(parent, out var next)) current = next; }
+        IEnumerable<(ProductHierarchyDto, int)> Walk(ProductHierarchyDto row, int depth) { if (!included.Contains(row.Id)) yield break; yield return (row, depth); if (!Expanded.GetValueOrDefault(row.Id, true) && string.IsNullOrWhiteSpace(term)) yield break; foreach (var child in children[row.Id].OrderBy(x => x.SortOrder).ThenBy(x => x.Code)) foreach (var result in Walk(child, depth + 1)) yield return result; }
+        return Nodes.Where(x => !x.ParentId.HasValue || !all.ContainsKey(x.ParentId.Value)).OrderBy(x => x.SortOrder).ThenBy(x => x.Code).SelectMany(x => Walk(x, 0));
+    }
+    private static string Fold(string? value) => string.Concat((value ?? "").Normalize(System.Text.NormalizationForm.FormD).Where(x => System.Globalization.CharUnicodeInfo.GetUnicodeCategory(x) != System.Globalization.UnicodeCategory.NonSpacingMark)).Replace('đ', 'd').Replace('Đ', 'D').ToUpperInvariant();
+    private sealed class HierarchyDraft { public string Code { get; set; } = ""; public string Name { get; set; } = ""; public string? Name2 { get; set; } public Guid? ParentId { get; set; } public int Level { get; set; } public string Parent { get; set; } = ""; public int SortOrder { get; set; } public static HierarchyDraft From(ProductHierarchyDto x, IReadOnlyList<ProductHierarchyDto> all) => new() { Code = x.Code, Name = x.Name, Name2 = x.Name2, ParentId = x.ParentId, Level = x.Level, SortOrder = x.SortOrder, Parent = x.ParentId is { } id ? all.FirstOrDefault(y => y.Id == id) is { } parent ? $"{parent.Code} · {parent.Name}" : "" : "(gốc)" }; public SaveProductHierarchyDto ToInput() => new() { Code = Code, Name = Name, Name2 = Name2, ParentId = ParentId, SortOrder = SortOrder }; }
+}

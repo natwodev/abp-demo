@@ -1,0 +1,47 @@
+@inherits AbpDemoComponentBase
+@using AbpDemo.Promotions
+
+<label class="product-hierarchy-picker">
+    @if (!string.IsNullOrWhiteSpace(Label)) { <span>@Label</span> }
+    <select class="form-select @(Small ? "form-select-sm" : "")" value="@Value" data-test-id="@TestId" aria-label="@AriaLabel" @onchange="Changed">
+        @if (AllowEmpty || !Value.HasValue) { <option value="">@L[AllowEmpty ? EmptyText : "PromoUI:Select"]</option> }
+        @foreach (var row in OrderedRows())
+        {
+            <option value="@row.Row.Id">@($"{new string('·', row.Depth)} {row.Row.Code} · {row.Row.Name}")</option>
+        }
+    </select>
+</label>
+
+@code {
+    [Parameter] public IReadOnlyList<PromotionLookupDto> Rows { get; set; } = [];
+    [Parameter] public Guid? Value { get; set; }
+    [Parameter] public EventCallback<Guid?> ValueChanged { get; set; }
+    [Parameter] public string? Label { get; set; }
+    [Parameter] public string TestId { get; set; } = "product-hierarchy-picker";
+    [Parameter] public bool AllowEmpty { get; set; } = true;
+    [Parameter] public string EmptyText { get; set; } = "PromoUI:None";
+    [Parameter] public bool Small { get; set; } = true;
+
+    private string AriaLabel => !string.IsNullOrWhiteSpace(Label) ? Label : L["ProductUI:Hierarchy"].Value;
+
+    private async Task Changed(ChangeEventArgs args)
+    {
+        await ValueChanged.InvokeAsync(Guid.TryParse(args.Value?.ToString(), out var id) ? id : null);
+    }
+
+    private IEnumerable<(PromotionLookupDto Row, int Depth)> OrderedRows()
+    {
+        var all = Rows.Where(x => x.Id.HasValue).ToDictionary(x => x.Id!.Value);
+        var children = all.Values.ToLookup(x => x.ParentId);
+        var seen = new HashSet<Guid>();
+        IEnumerable<(PromotionLookupDto, int)> Walk(PromotionLookupDto row, int depth)
+        {
+            if (!seen.Add(row.Id!.Value)) yield break;
+            yield return (row, depth);
+            foreach (var child in children[row.Id].OrderBy(x => x.Code))
+                foreach (var entry in Walk(child, depth + 1)) yield return entry;
+        }
+        return all.Values.Where(x => !x.ParentId.HasValue || !all.ContainsKey(x.ParentId.Value)).OrderBy(x => x.Code)
+            .SelectMany(x => Walk(x, 0));
+    }
+}

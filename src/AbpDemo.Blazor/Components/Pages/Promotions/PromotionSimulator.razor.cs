@@ -132,7 +132,17 @@ public partial class PromotionSimulator
         return false;
     }
 
+    // Còn quà chưa chọn thì tự mở hộp chọn quà; đóng hộp mà chưa chọn thì bấm «Tính khuyến mãi» lần nữa sẽ mở lại.
     private Task CalculateAsync() => RunAsync(async () =>
+    {
+        if (!ValidateOrder())
+            return;
+        await SimulateAsync();
+        GiftsOpen = Result!.NeedsGiftSelection;
+    });
+
+    // Tính lại sau khi chọn quà: không tự mở lại hộp (nhóm không còn món nào chọn được thì vẫn chờ, mở lại sẽ thành vòng lặp).
+    private Task RecalculateAsync() => RunAsync(async () =>
     {
         if (ValidateOrder())
             await SimulateAsync();
@@ -170,7 +180,7 @@ public partial class PromotionSimulator
     {
         Choices = selections;
         GiftsOpen = false;
-        return CalculateAsync();
+        return RecalculateAsync();
     }
 
     private void Reset()

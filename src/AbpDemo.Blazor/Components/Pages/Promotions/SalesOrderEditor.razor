@@ -61,7 +61,8 @@
 
     @if (Ready)
     {
-        <div class="so-layout">
+        @* Rời một ô mà đang chờ mở hộp chọn quà (quà xuất hiện lúc đang gõ) thì mở khi focus không còn trong ô gõ nào. *@
+        <div class="so-layout" @onfocusout="FieldLeftAsync">
             <div class="so-editor">
                 <section class="promo-card promo-content">
                     <h2>@L["SO:OrderHeader"]</h2>
@@ -166,7 +167,8 @@
                                        @onkeydown="args => QuantityKeyAsync(args)" />
                                 <input type="number" min="0" step="0.01" class="form-control form-control-sm"
                                        aria-label="@L["SO:UnitPrice"]" data-test-id="so-price" disabled="@InputsDisabled"
-                                       @bind="line.UnitPrice" @bind:event="oninput" @bind:after="RefreshAsync" />
+                                       @bind="line.UnitPrice" @bind:event="oninput" @bind:after="RefreshAsync"
+                                       @onkeydown="PriceKeyAsync" />
                                 <output class="so-line-amount" aria-label="@L["SO:LineAmount"]">@LineAmount(line)</output>
                                 <span class="so-line-stock" aria-label="@L["SO:Stock"]">@Available(line)</span>
                                 @if (CanCreate)
@@ -223,11 +225,11 @@
                     @if (Calculating) { <p role="status">@L["SO:Calculating"]</p> }
                     else if (IsDraft && Preview is null) { <p class="promo-empty">@L["SO:PreviewHint"]</p> }
 
-                    <PromoGiftBanner Groups="@(Preview?.GiftGroups ?? [])" Disabled="Busy" OnOpen="OpenGifts" />
                     @if (Preview is not null || !IsDraft)
                     {
                         <section data-test-id="so-applied">
                             <h3>@L["SO:Applied", Applied.Count, Money(Discount)]</h3>
+                            <PromoGiftLink Groups="@(Preview?.GiftGroups ?? [])" Disabled="Busy" CanEdit="GiftsEditable" OnOpen="OpenGifts" />
                             @foreach (var item in Applied)
                             {
                                 <details class="so-program" @key="item.ProgramId">
@@ -276,5 +278,5 @@
     }
 </div>
 
-<PromoGiftDialog Groups="@(Preview?.GiftGroups ?? [])" @bind-Open="GiftsOpen" CanEdit="@(CanCreate || CanConfirm)"
+<PromoGiftDialog Groups="@(Preview?.GiftGroups ?? [])" @bind-Open="GiftsOpen" CanEdit="GiftsEditable"
                  OnApply="ApplyGiftsAsync" />

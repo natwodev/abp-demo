@@ -42,6 +42,26 @@ window.promotionUi = {
     }
 };
 
+// Đang gõ dở: ô chữ/số đang focus đã nhận phím gõ từ lúc vào ô. Đơn hàng bán tính lại theo từng phím, nên hộp chọn quà
+// chỉ tự bật khi không gõ dở (vừa Tab sang ô mới mà chưa gõ thì vẫn bật); rời ô đó là hết «gõ dở».
+(() => {
+    const notTyped = ["button", "checkbox", "color", "file", "hidden", "image", "radio", "range", "reset", "submit"];
+    const typable = field => (field instanceof HTMLTextAreaElement ||
+        (field instanceof HTMLInputElement && !notTyped.includes(field.type))) && !field.closest(".modal");
+    let typed = null;
+    document.addEventListener("input", event => {
+        if (typable(event.target)) {
+            typed = event.target;
+        }
+    }, true);
+    document.addEventListener("focusout", event => {
+        if (event.target === typed) {
+            typed = null;
+        }
+    }, true);
+    window.promotionUi.isTyping = () => typed !== null && document.activeElement === typed && typed.isConnected;
+})();
+
 // Khung giải thích (PromoHint.razor): mỗi lần chuột / focus đi vào một ô, đặt khung phía dưới; phía dưới không đủ
 // chỗ trong màn hình mà phía trên đủ thì lật lên trên. Esc ẩn khung đang hiện cho tới khi rời ô rồi vào lại.
 (() => {

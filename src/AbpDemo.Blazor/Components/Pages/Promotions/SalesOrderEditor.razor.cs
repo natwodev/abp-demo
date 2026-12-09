@@ -11,6 +11,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.Logging;
+using Microsoft.JSInterop;
 
 namespace AbpDemo.Blazor.Components.Pages.Promotions;
 
@@ -49,6 +50,13 @@ public partial class SalesOrderEditor
     private SalesOrderCustomerDto? Customer { get; set; }
     private IReadOnlyList<SalesOrderGiftSelectionDto> Choices { get; set; } = [];
     private bool GiftsOpen { get; set; }
+    // Nhóm quà đang chờ chọn đã được cho xem (tự bật hoặc bấm mở): đóng mà chưa chọn thì không tự bật lại cho đúng các
+    // nhóm này; nhóm mới xuất hiện thì bật. Nhóm đã chọn xong được bỏ khỏi đây để mất lựa chọn thì bật lại.
+    private readonly HashSet<string> promptedGifts = [];
+    // Vừa bấm Enter ở ô đơn giá: coi như gõ xong, lượt tính đang chạy xong thì mở hộp dù focus còn trong ô.
+    private bool giftsCommitted;
+    // Như hộp chọn quà: có quyền lập đơn hoặc xác nhận đơn thì chọn được quà.
+    private bool GiftsEditable => CanCreate || CanConfirm;
 
     private SalesOrderTypeDto? SelectedType => Lookups.OrderTypes.FirstOrDefault(x => x.Id == Input.OrderTypeId);
     private bool PromotionSkipped => IsDraft ? SelectedType is { ApplyPromotion: false } : Detail?.PromotionSkipped == true;
@@ -85,6 +93,9 @@ public partial class SalesOrderEditor
         Notice = null;
         var id = Id;
         loadedId = id;
+        // Mở đúng đơn vừa lưu (địa chỉ đổi sang số đơn) thì giữ các nhóm quà đã cho xem; đơn khác thì quên.
+        if (id is null || id != draftId)
+            promptedGifts.Clear();
         draftId = id ?? Guid.NewGuid();
         duplicateId = null;
         await RunAsync(async () =>
@@ -150,7 +161,7 @@ public partial class SalesOrderEditor
     private Task ChangeOrderTypeAsync(Guid? id)
     {
         Input.OrderTypeId = id;
-        Choices = [];
+        ForgetChoices();
         return RefreshAsync();
     }
 
@@ -164,7 +175,7 @@ public partial class SalesOrderEditor
     {
         Input.CustomerId = value.GetValueOrDefault();
         Input.WarehouseLocationId = null;
-        Choices = [];
+        ForgetChoices();
         Customer = null;
         ResetPreview();
         Notice = Error = null;
@@ -209,14 +220,14 @@ public partial class SalesOrderEditor
     private Task RemoveLineAsync(SalesOrderLineInput line)
     {
         Input.Lines.Remove(line);
-        Choices = [];
+        ForgetChoices();
         return RefreshAsync();
     }
 
     private Task ChangeProductAsync(SalesOrderLineInput line, Guid? id)
     {
         line.ProductId = id.GetValueOrDefault();
-        Choices = [];
+        ForgetChoices();
         var product = Lookups.Products.FirstOrDefault(x => x.Id == id);
         var units = Units(line.ProductId);
         return ChangeUnitAsync(line, (units.FirstOrDefault(x => x.Id == product?.BaseUomId) ?? units.FirstOrDefault())?.Id);
@@ -276,6 +287,7 @@ public partial class SalesOrderEditor
     private async Task RefreshAsync()
     {
         ResetPreview();
+        giftsCommitted = false;
         Notice = Error = null;
         if (!Valid || disposed)
             return;
@@ -305,6 +317,8 @@ public partial class SalesOrderEditor
             if (revision == current)
                 Calculating = false;
         }
+        if (revision == current)
+            await PromptGiftsAsync();
     }
 
     private async Task<T> RequestAsync<T>(Func<Task<T>> action, CancellationToken cancellationToken = default)
@@ -344,6 +358,7 @@ public partial class SalesOrderEditor
     private void SetPreview(SalesOrderPreviewDto preview)
     {
         Preview = preview;
+        promptedGifts.ExceptWith(preview.GiftGroups.Where(x => !x.Pending).Select(GiftKey));
         Choices = preview.GiftGroups.Where(x => !x.Pending && x.Options.Any(o => o.CanSelect))
             .Select(x => new SalesOrderGiftSelectionDto(x.BreakId, x.LineIdx, x.Selected)).ToList();
     }
@@ -477,8 +492,70 @@ public partial class SalesOrderEditor
             numberingWarning = (saved.Header.Id, text);
     }
 
-    private void OpenGifts() => GiftsOpen = Preview?.GiftGroups.Count > 0;
+    private void OpenGifts()
+    {
+        GiftsOpen = Preview?.GiftGroups.Count > 0;
+        if (GiftsOpen)
+            promptedGifts.UnionWith(PendingGifts);
+    }
+
     private void CloseGifts() => GiftsOpen = false;
+
+    private void ForgetChoices()
+    {
+        Choices = [];
+        promptedGifts.Clear();
+    }
+
+    private static string GiftKey(SalesOrderGiftGroupDto group) =>
+        $"{group.BreakId}:{group.LineIdx}:{string.Join(",", group.Options.Select(x => x.Id).Order())}";
+
+    private IEnumerable<string> PendingGifts => (Preview?.GiftGroups ?? []).Where(x => x.Pending).Select(GiftKey);
+
+    // Tự bật hộp chọn quà: đơn nháp, có quyền sửa đơn, đang rảnh, và có nhóm chờ chọn chưa cho xem. Người chỉ có quyền
+    // xác nhận không bị bật hộp khi mở đơn; vẫn chọn được qua link «Chọn quà» hoặc nút «Xác nhận».
+    private bool GiftPromptDue => Ready && IsDraft && CanCreate && !Busy && !GiftsOpen && !disposed &&
+        PendingGifts.Any(x => !promptedGifts.Contains(x));
+
+    private async Task PromptGiftsAsync()
+    {
+        // Đơn giá, số lượng tính lại theo từng phím: đang gõ dở trong một ô thì chờ rời ô (FieldLeftAsync) hoặc Enter.
+        if (!GiftPromptDue || (!giftsCommitted && await TypingAsync()))
+            return;
+        if (GiftPromptDue)
+            OpenGifts();
+    }
+
+    private async Task<bool> TypingAsync()
+    {
+        try
+        {
+            return await Browser.InvokeAsync<bool>("promotionUi.isTyping");
+        }
+        // Không hỏi được trình duyệt (đang dựng trước, mất kết nối, bản JS cũ) thì coi như đang gõ: link vẫn mở được hộp.
+        catch (Exception exception) when (exception is JSException or JSDisconnectedException or TaskCanceledException
+            or InvalidOperationException)
+        {
+            return true;
+        }
+    }
+
+    private async Task FieldLeftAsync()
+    {
+        if (!GiftPromptDue)
+            return;
+        // Để cú bấm đang diễn ra (nút, gợi ý của ô tìm) chạy trước: nó tính lại thì hộp chờ kết quả mới.
+        await Task.Delay(250);
+        await PromptGiftsAsync();
+    }
+
+    private Task PriceKeyAsync(KeyboardEventArgs args)
+    {
+        if (args.Key != "Enter")
+            return Task.CompletedTask;
+        giftsCommitted = true;
+        return PromptGiftsAsync();
+    }
 
     private Task ApplyGiftsAsync(IReadOnlyList<SalesOrderGiftSelectionDto> selections)
     {

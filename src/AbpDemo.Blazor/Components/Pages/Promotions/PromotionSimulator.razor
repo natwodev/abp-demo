@@ -99,7 +99,7 @@
     @if (Result is { } result)
     {
         <div class="promo-sim-results" data-test-id="sim-results">
-            <PromoGiftBanner Groups="result.GiftGroups" Disabled="Busy" OnOpen="OpenGifts" />
+            <PromoGiftLink Groups="result.GiftGroups" Disabled="Busy" OnOpen="OpenGifts" />
             <PromoTotals Subtotal="result.SubTotal" Discount="result.DiscountTotal" Net="result.NetTotal" TestId="sim-totals" />
             <PromoSection TestId="sim-applied" Title="@L["PromoUI:Applied", result.Applied.Count]">
                 @if (result.Applied.Count == 0) { <p class="promo-empty">@L["PromoUI:NoApplied"]</p> }

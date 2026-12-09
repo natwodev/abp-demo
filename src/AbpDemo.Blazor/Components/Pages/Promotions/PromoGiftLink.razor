@@ -1,0 +1,19 @@
+@inherits AbpDemoComponentBase
+@* Dòng chữ-link nhỏ mở lại hộp chọn hàng tặng (PromoGiftDialog) cạnh kết quả khuyến mãi, dùng chung cho Đơn hàng bán và
+   Thử tính khuyến mãi. Hộp tự bật khi còn quà cần chọn; link này để mở lại sau khi đã đóng hoặc để đổi quà đã chọn. *@
+
+@if (Groups.Count > 0)
+{
+    <p class="promo-gift-link">
+        <button type="button" class="btn btn-link" data-test-id="so-gift-open" disabled="@Disabled"
+                @onclick="OnOpen">@L[!CanEdit ? "SO:ViewGifts" : Groups.Any(x => x.Pending) ? "SO:PickGifts" : "SO:ChangeGifts"]</button>
+    </p>
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<SalesOrderGiftGroupDto> Groups { get; set; } = [];
+    [Parameter] public bool Disabled { get; set; }
+    /// <summary>Không chọn lại được (chỉ xem lựa chọn) thì link ghi «Xem quà».</summary>
+    [Parameter] public bool CanEdit { get; set; } = true;
+    [Parameter] public EventCallback OnOpen { get; set; }
+}

@@ -31,17 +31,24 @@ public abstract class PromotionUiComponent : AbpDemoComponentBase
         }
         catch (Exception exception)
         {
-            var info = ErrorConverter.Convert(exception);
-            Error = info.Message;
-            if (info.ValidationErrors is { Length: > 0 } errors)
-                Error += " " + string.Join(" ", Array.ConvertAll(errors, x => x.Message));
-            if (exception is not (Volo.Abp.IBusinessException or Volo.Abp.Validation.AbpValidationException))
-                Log.LogWarning(exception, "Promotion UI action failed");
+            Error = Describe(exception);
         }
         finally
         {
             Busy = false;
         }
+    }
+
+    /// <summary>Lời báo lỗi cho người dùng (lỗi lạ thì ghi log).</summary>
+    protected string Describe(Exception exception)
+    {
+        var info = ErrorConverter.Convert(exception);
+        var message = info.Message ?? string.Empty;
+        if (info.ValidationErrors is { Length: > 0 } errors)
+            message += " " + string.Join(" ", Array.ConvertAll(errors, x => x.Message));
+        if (exception is not (Volo.Abp.IBusinessException or Volo.Abp.Validation.AbpValidationException))
+            Log.LogWarning(exception, "Promotion UI action failed");
+        return message;
     }
 
     protected async Task<bool> ConfirmAsync(string key) =>

@@ -56,9 +56,65 @@
                 </button>
             }
         </form>
+        @if (Outcome is not null)
+        {
+            <div class="alert @(Outcome.Failures.Count > 0 ? "alert-warning" : "alert-success") promo-bulk-result" role="status"
+                 data-test-id="bulk-result">
+                @foreach (var line in Outcome.Lines) { <div>@line</div> }
+                @if (Outcome.Failures.Count > 0)
+                {
+                    <div>@Outcome.FailureTitle</div>
+                    <ul>
+                        @foreach (var failure in Outcome.Failures) { <li data-test-id="bulk-failure">@failure</li> }
+                    </ul>
+                }
+            </div>
+        }
+        @if (CanSelect)
+        {
+            @* Thanh luôn giữ chỗ để lúc tích dòng đầu tiên bảng không bị đẩy xuống. *@
+            <div class="promo-bulk" role="toolbar" aria-label="@L["PromoUI:SelectPage"]" data-test-id="bulk-bar">
+                @if (Progress is { } progress)
+                {
+                    <span class="promo-bulk-count" role="status">@L[progress.Delete ? "PromoUI:BulkDeleting" : "PromoUI:BulkCancelling", progress.Done, progress.Total]</span>
+                }
+                else if (Selected.Count > 0)
+                {
+                    var chosen = SelectedItems();
+                    var deletable = chosen.Count(CanBeDeleted);
+                    var cancellable = chosen.Count(CanBeCancelled);
+                    <span class="promo-bulk-count" data-test-id="bulk-count">@L["PromoUI:SelectedCount", chosen.Count]</span>
+                    @if (CanDelete)
+                    {
+                        <button class="btn btn-outline-danger btn-sm" type="button" data-test-id="bulk-delete" title="@L["PromoUI:BulkDeleteHint"]"
+                                disabled="@(Busy || deletable == 0)" @onclick="() => BulkAsync(true)">@L["PromoUI:BulkDelete", deletable]</button>
+                    }
+                    @if (CanCancel)
+                    {
+                        <button class="btn btn-outline-warning btn-sm" type="button" data-test-id="bulk-cancel" title="@L["PromoUI:BulkCancelHint"]"
+                                disabled="@(Busy || cancellable == 0)" @onclick="() => BulkAsync(false)">@L["PromoUI:BulkCancel", cancellable]</button>
+                    }
+                    <button class="btn btn-link btn-sm" type="button" data-test-id="bulk-clear" disabled="@Busy"
+                            @onclick="Selected.Clear">@L["PromoUI:ClearSelection"]</button>
+                }
+                else if (Items.Count > 0)
+                {
+                    <span class="promo-bulk-hint">@L["PromoUI:SelectionHint"]</span>
+                }
+            </div>
+        }
         <div class="promo-table-wrap" data-test-id="grid-promotions">
             <Table Narrow Hoverable Class="promo-list">
                 <TableHeader><TableRow>
+                    @if (CanSelect)
+                    {
+                        <TableHeaderCell Class="promo-select">
+                            <label title="@L["PromoUI:SelectPage"]">
+                                <input class="form-check-input" type="checkbox" data-test-id="select-page" aria-label="@L["PromoUI:SelectPage"]"
+                                       checked="@AllSelected" disabled="@(Busy || Items.Count == 0)" @onchange="e => SelectPage(e.Value is true)" />
+                            </label>
+                        </TableHeaderCell>
+                    }
                     <TableHeaderCell>@L["PromoUI:Code"]</TableHeaderCell>
                     <TableHeaderCell>@L["PromoUI:Name"]</TableHeaderCell>
                     <TableHeaderCell>@L["PromoUI:PromotionType"]</TableHeaderCell>
@@ -72,10 +128,21 @@
                 <TableBody>
                     @foreach (var item in Items)
                     {
-                        <tr @key="item.Id" class="promo-clickable" @onclick="() => Open(item.Id)">
+                        var selected = Selected.Contains(item.Id);
+                        <tr @key="item.Id" class="promo-clickable @(selected ? "promo-selected" : null)" @onclick="() => Open(item.Id)">
+                            @if (CanSelect)
+                            {
+                                @* Bấm ô tích (hay chỗ trống quanh nó) không mở chương trình. *@
+                                <td class="promo-select" @onclick:stopPropagation>
+                                    <label>
+                                        <input class="form-check-input" type="checkbox" data-test-id="select-row" aria-label="@L["PromoUI:SelectRow", item.Code]"
+                                               checked="@selected" disabled="@Busy" @onchange="e => Select(item.Id, e.Value is true)" />
+                                    </label>
+                                </td>
+                            }
                             <td><a href="@($"promotions/builder/{item.Id}")" @onclick:stopPropagation>@item.Code</a></td>
                             <td>@item.Description</td><td>@Label(item.PromotionType)</td><td>@Label(item.PromoBy)</td>
-                            <td>@Label(item.BreakBy)</td><td>@Date(item.FromDate)</td><td>@Date(item.ToDate)</td>
+                            <td>@Label(item.BreakBy)</td><td class="promo-nowrap">@Date(item.FromDate)</td><td class="promo-nowrap">@Date(item.ToDate)</td>
                             <td>
                                 <span class="promo-status promo-status-@item.Status"
                                       title="@item.PendingStep?.LevelName">@StatusText(item.Status, item.PendingStep?.Order, item.PendingStep?.Total ?? 0)</span>
@@ -96,7 +163,7 @@
                             </td>
                         </tr>
                     }
-                    @if (!Busy && Items.Count == 0) { <tr><td colspan="9">@L["PromoUI:NoResults"]</td></tr> }
+                    @if (!Busy && Items.Count == 0) { <tr><td colspan="@(CanSelect ? 10 : 9)">@L["PromoUI:NoResults"]</td></tr> }
                 </TableBody>
             </Table>
         </div>
@@ -124,6 +191,14 @@
     private bool AwaitingMine { get; set; }
     private int AwaitingCount { get; set; }
     private PromotionListInput? AppliedFilter { get; set; }
+    private bool CanDelete { get; set; }
+    private bool CanCancel { get; set; }
+    private bool CanSelect => CanDelete || CanCancel;
+    private readonly HashSet<Guid> Selected = [];
+    private (bool Delete, int Done, int Total)? Progress { get; set; }
+    private BulkOutcome? Outcome { get; set; }
+
+    private sealed record BulkOutcome(IReadOnlyList<string> Lines, string FailureTitle, IReadOnlyList<string> Failures);
 
     protected override async Task OnInitializedAsync()
     {
@@ -132,6 +207,8 @@
         CanApprove = await Permissions.IsGrantedAsync(AbpDemoPermissions.Promotions.Approve);
         CanExport = await Permissions.IsGrantedAsync(AbpDemoPermissions.Promotions.Export);
         CanImport = await Permissions.IsGrantedAsync(AbpDemoPermissions.Promotions.Import);
+        CanDelete = await Permissions.IsGrantedAsync(AbpDemoPermissions.Promotions.Delete);
+        CanCancel = await Permissions.IsGrantedAsync(AbpDemoPermissions.Promotions.Cancel);
         await LoadAsync(0);
     }
     private void Open(Guid id) => Navigation.NavigateTo($"promotions/builder/{id}");
@@ -147,18 +224,111 @@
 
     private async Task ReadAsync(int skip)
     {
+        // Sang trang, tìm / lọc lại hay làm xong một việc đều bỏ chọn và bỏ lời báo cũ.
+        Selected.Clear();
+        Outcome = null;
         var filter = new PromotionListInput
         {
             Search = Search, PromotionType = Type, Status = Status,
             AwaitingMyApproval = AwaitingMine, SkipCount = skip, MaxResultCount = PageSize
         };
         var page = await Promotions.GetListAsync(filter);
+        if (page.Items.Count == 0 && page.TotalCount > 0 && skip > 0)
+        {
+            // Trang đang xem không còn dòng nào (vừa xoá hết trang cuối): lùi về trang cuối còn dữ liệu.
+            skip = (int)((page.TotalCount - 1) / PageSize) * PageSize;
+            filter.SkipCount = skip;
+            page = await Promotions.GetListAsync(filter);
+        }
         AppliedFilter = filter;
         Items = page.Items;
         Total = page.TotalCount;
         Skip = skip;
         if (CanApprove)
             AwaitingCount = await Promotions.GetAwaitingMyApprovalCountAsync();
+    }
+
+    private static bool CanBeDeleted(PromotionListItemDto item) => item.Status.IsDeletable();
+    private static bool CanBeCancelled(PromotionListItemDto item) => item.Status == PromotionStatus.Completed;
+    private List<PromotionListItemDto> SelectedItems() => Items.Where(x => Selected.Contains(x.Id)).ToList();
+    private bool AllSelected => Items.Count > 0 && Items.All(x => Selected.Contains(x.Id));
+
+    private void Select(Guid id, bool selected)
+    {
+        if (selected)
+            Selected.Add(id);
+        else
+            Selected.Remove(id);
+    }
+
+    private void SelectPage(bool selected)
+    {
+        Selected.Clear();
+        if (selected)
+            Selected.UnionWith(Items.Select(x => x.Id));
+    }
+
+    /// <summary>
+    /// Xoá / hủy các dòng đã chọn bằng đúng hàm của từng dòng (máy chủ vẫn kiểm luật và quyền).
+    /// Dòng lỗi không chặn các dòng sau; cuối cùng báo số đã làm và mã nào không được, vì sao.
+    /// </summary>
+    private async Task BulkAsync(bool delete)
+    {
+        var chosen = SelectedItems();
+        var targets = chosen.Where(delete ? CanBeDeleted : CanBeCancelled).ToList();
+        if (targets.Count == 0)
+            return;
+        await ClearOutcomeAsync();
+        var skipped = chosen.Count - targets.Count;
+        var action = delete ? "Delete" : "Cancel";
+        string question = skipped == 0
+            ? L[$"PromoUI:ConfirmBulk{action}", targets.Count]
+            : L[$"PromoUI:ConfirmBulk{action}Skip", targets.Count, skipped];
+        if (delete && targets.Any(x => x.Status == PromotionStatus.Cancelled))
+            question += "\n\n" + L["PromoUI:ConfirmBulkDeleteCancelledNote"];
+        if (!await Browser.InvokeAsync<bool>("confirm", question))
+            return;
+
+        await RunAsync(async () =>
+        {
+            var failures = new List<string>();
+            try
+            {
+                for (var index = 0; index < targets.Count; index++)
+                {
+                    Progress = (delete, index + 1, targets.Count);
+                    StateHasChanged();
+                    var item = targets[index];
+                    try
+                    {
+                        if (delete)
+                            await Promotions.DeleteAsync(item.Id, item.ConcurrencyStamp);
+                        else
+                            await Promotions.CancelAsync(item.Id, new PromotionVersionDto(item.ConcurrencyStamp));
+                    }
+                    catch (Exception exception)
+                    {
+                        failures.Add($"{item.Code} — {Describe(exception)}");
+                    }
+                }
+            }
+            finally
+            {
+                Progress = null;
+            }
+
+            var done = targets.Count - failures.Count;
+            var lines = new List<string>
+            {
+                failures.Count == 0
+                    ? L[delete ? "PromoUI:BulkDeleted" : "PromoUI:BulkCancelled", done]
+                    : L[delete ? "PromoUI:BulkDeletedSome" : "PromoUI:BulkCancelledSome", done, targets.Count]
+            };
+            if (skipped > 0)
+                lines.Add(L["PromoUI:BulkSkipped", skipped]);
+            await ReadAsync(Skip);
+            Outcome = new BulkOutcome(lines, L[$"PromoUI:Bulk{action}Failed", failures.Count], failures);
+        });
     }
 
     private string ExportUrl()
@@ -173,8 +343,22 @@
         });
     }
 
+    /// <summary>
+    /// Bắt đầu một lần xoá / hủy: bỏ ngay lời báo kết quả của lần trước. Vẽ lại trước khi hỏi xác nhận,
+    /// vì hộp confirm của trình duyệt chặn trang nên lời báo cũ sẽ còn nằm sau hộp đó.
+    /// </summary>
+    private async Task ClearOutcomeAsync()
+    {
+        if (Outcome is null)
+            return;
+        Outcome = null;
+        StateHasChanged();
+        await Task.Yield();
+    }
+
     private async Task DeleteAsync(PromotionListItemDto item)
     {
+        await ClearOutcomeAsync();
         if (await ConfirmAsync(item.Status == PromotionStatus.Cancelled ? "PromoUI:ConfirmDeleteCancelled" : "PromoUI:ConfirmDelete"))
             await RunAsync(async () =>
             {

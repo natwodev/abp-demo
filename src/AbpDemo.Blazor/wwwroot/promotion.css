@@ -28,7 +28,7 @@
 .promo-page h3 { font-size: .9rem; font-weight: 650; }
 .promo-page p { margin: .35rem 0; }
 .promo-page label { margin: 0; min-width: 0; font-size: .84rem; font-weight: 550; }
-.promo-page label > :is(input:not([type=checkbox]), select, textarea) { margin-top: .25rem; width: 100%; }
+.promo-page label > :is(input:not([type=checkbox], [type=radio]), select, textarea) { margin-top: .25rem; width: 100%; }
 .promo-page .form-control, .promo-page .form-select { min-width: 0; }
 .promo-page .form-select { overflow: hidden; text-overflow: ellipsis; }
 .promo-page .alert { margin-bottom: 0; }
@@ -155,7 +155,9 @@ button.promo-chip:not(:disabled):hover { border-color: var(--promo-accent); }
     max-width: 30rem;
     padding: .35rem .4rem;
 }
-.promo-page .table :is(select, input) { width: 100%; max-width: 16rem; }
+/* Ô tích / radio giữ cỡ chuẩn của Bootstrap: kéo rộng 100% thì trong ô hẹp chúng bị bóp thành một vạch dọc.
+   :where giữ nguyên độ ưu tiên cũ để các luật riêng của từng bảng vẫn đè được. */
+.promo-page .table :is(select, input:where(:not([type=checkbox], [type=radio]))) { width: 100%; max-width: 16rem; }
 .promo-page .table select { min-width: 5rem; }
 
 /* Bảng dòng hàng: số không bao giờ bị cắt đôi; hẹp quá thì cuộn ngang.
@@ -172,7 +174,38 @@ button.promo-chip:not(:disabled):hover { border-color: var(--promo-accent); }
 /* Danh sách CTKM: ngày không bị bẻ đôi.
    Cần !important vì Blazorise đặt lề ô 1.25rem !important, riêng lề đã chiếm nửa bảng ở 1366. */
 .promo-page .table.promo-list :is(th, td) { padding-inline: .45rem !important; }
-.promo-page .table.promo-list td:is(:nth-child(6), :nth-child(7)) { white-space: nowrap; }
+.promo-page .table.promo-list td.promo-nowrap { white-space: nowrap; }
+
+/* Danh sách CTKM: chọn nhiều. Ô tích chiếm cả ô để bấm dễ; thanh thao tác luôn giữ chỗ nên tích dòng đầu tiên
+   không đẩy bảng xuống (bấm tiếp không trượt sang dòng khác). */
+.promo-page .table.promo-list :is(th, td).promo-select { width: 1%; padding: 0 !important; }
+.promo-page .promo-list .promo-select label {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 2.25rem;
+    padding: .3rem .55rem;
+    cursor: pointer;
+}
+.promo-page .promo-list .promo-select .form-check-input { float: none; margin: 0; cursor: pointer; }
+.promo-page .table.promo-list tr.promo-selected {
+    --bs-table-bg-type: color-mix(in srgb, var(--promo-accent) 9%, transparent);
+    --bs-table-accent-bg: color-mix(in srgb, var(--promo-accent) 9%, transparent);
+}
+.promo-bulk {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .35rem .6rem;
+    min-height: 2rem;
+    margin: -.35rem 0 .35rem;
+    font-size: .82rem;
+}
+.promo-bulk-count { font-weight: 650; }
+.promo-bulk-hint { color: var(--promo-muted); }
+.promo-bulk .btn-link { padding-inline: .25rem; }
+.promo-page .promo-bulk-result { margin-bottom: .6rem; }
+.promo-bulk-result ul { margin: .25rem 0 0; padding-inline-start: 1.2rem; }
 
 .promo-gifts > .promo-fieldset,
 .promo-page .promo-fieldset:has(> .table > tbody > tr[data-test-id="sim-line"]) {
@@ -280,7 +313,6 @@ button.promo-chip:not(:disabled):hover { border-color: var(--promo-accent); }
 .promo-step-comment, .promo-reject-banner { white-space: pre-wrap; overflow-wrap: anywhere; }
 .promo-page .promo-approval-levels { min-width: 40rem; }
 .promo-page .promo-approval-levels :is(input:not([type=checkbox]), select) { max-width: none; }
-.promo-page .promo-approval-levels input[type=checkbox] { width: 1em; }
 .promo-page .promo-approval-levels th:nth-child(2) { width: 28%; }
 .promo-page .promo-approval-levels th:nth-child(3) { width: 26%; }
 .promo-page .promo-approval-levels :is(th, td):nth-child(4) { text-align: center; }

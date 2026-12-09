@@ -1,0 +1,34 @@
+@inherits AbpDemoComponentBase
+@*
+    Khung giải thích ngắn, dùng lại được cho mọi ô: bọc ô (ô tích, ô nhập...) và hiện lời giải thích khi rê chuột vào cả
+    vùng (ô tích, chữ, dấu ⓘ) hoặc khi focus bằng bàn phím. Dấu ⓘ cho biết là rê được.
+    - Form chỉ đọc (fieldset disabled) vẫn rê được; khi đó dấu ⓘ nhận focus bằng Tab thay cho ô đã bị khoá.
+    - Khung rộng bằng ô (tối đa 26rem) nên không tràn ngang; promotion.js lật khung lên trên khi phía dưới không đủ chỗ
+      và cho Esc ẩn khung đang hiện.
+    - Nội dung con nhận id của lời giải thích để gắn aria-describedby cho ô.
+    Ví dụ:
+        <PromoHint Text="@L["PromoUI:AutoGiftsHint"]" ReadOnly="@(!Editable)" Context="hint">
+            <label class="promo-check"><input type="checkbox" aria-describedby="@hint" @bind="model.AutoAddFreeItem" /> ...</label>
+        </PromoHint>
+*@
+<div class="promo-hint-host" data-test-id="@TestId">
+    @ChildContent(HintId)
+    <span class="promo-hint-mark" role="img" tabindex="@(ReadOnly ? 0 : -1)" aria-label="@L["PromoUI:OptionHintMark"]"
+          aria-describedby="@HintId">ⓘ</span>
+    <span class="promo-hint" role="tooltip" id="@HintId">@Text</span>
+</div>
+
+@code {
+    /// <summary>Lời giải thích (chữ thường, không định dạng).</summary>
+    [Parameter, EditorRequired] public string Text { get; set; } = "";
+
+    /// <summary>Ô bị khoá (form chỉ đọc): cho dấu ⓘ nhận focus bằng Tab để người dùng bàn phím vẫn đọc được.</summary>
+    [Parameter] public bool ReadOnly { get; set; }
+
+    [Parameter] public string? TestId { get; set; }
+
+    /// <summary>Ô được bọc; tham số là id của lời giải thích để gắn aria-describedby.</summary>
+    [Parameter, EditorRequired] public RenderFragment<string> ChildContent { get; set; } = default!;
+
+    private readonly string HintId = "promo-hint-" + Guid.NewGuid().ToString("N")[..10];
+}

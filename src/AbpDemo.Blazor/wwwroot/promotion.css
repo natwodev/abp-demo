@@ -136,6 +136,52 @@ button.promo-chip:not(:disabled):hover { border-color: var(--promo-accent); }
 .promo-check-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: .45rem .75rem; }
 .promo-check { display: flex; align-items: flex-start; gap: .5rem; }
 .promo-check input { flex: 0 0 auto; }
+/* Khung giải thích (PromoHint.razor), dùng lại được cho mọi ô. Hiện khi rê chuột vào cả vùng hoặc focus bằng bàn phím
+   (bấm chuột vào ô tích thì không giữ khung lại). Khung rộng bằng ô, tối đa 26rem, nên không tràn ngang khỏi màn hình;
+   promotion.js lật lên trên khi phía dưới thiếu chỗ. Chuột đi xuyên qua khung để rê / bấm tiếp ô bên dưới. */
+.promo-hint-host { position: relative; display: flex; align-items: flex-start; gap: .3rem; min-width: 0; }
+.promo-hint-host > label { flex: 0 1 auto; min-width: 0; }
+.promo-hint-mark {
+    flex: 0 0 auto;
+    color: var(--promo-muted);
+    font-size: .85rem;
+    line-height: 1.3;
+    cursor: help;
+    border-radius: 50%;
+    user-select: none;
+}
+.promo-hint-mark:focus-visible { outline: 2px solid var(--promo-accent); outline-offset: 1px; }
+.promo-hint-host:hover > .promo-hint-mark { color: var(--promo-accent); }
+.promo-hint {
+    position: absolute;
+    z-index: 30;
+    inset-inline-start: 0;
+    top: calc(100% + .3rem);
+    width: 100%;
+    max-width: 26rem;
+    padding: .45rem .6rem;
+    border-radius: .4rem;
+    /* Đảo màu chữ / màu nền thẻ của trang (biến --bs-body-bg của giao diện LeptonX ở đây là màu tối). */
+    background: var(--promo-ink, #212529);
+    color: var(--promo-surface, #fff);
+    box-shadow: 0 4px 14px #00000033;
+    font-size: .8rem;
+    font-weight: 400;
+    line-height: 1.45;
+    white-space: normal;
+    overflow-wrap: break-word;
+    pointer-events: none;
+    visibility: hidden;
+    opacity: 0;
+    transition: opacity .1s ease, visibility 0s linear .1s;
+}
+.promo-hint-up > .promo-hint { top: auto; bottom: calc(100% + .3rem); }
+.promo-hint-host:hover:not(.promo-hint-dismissed) > .promo-hint,
+.promo-hint-host:has(:focus-visible):not(.promo-hint-dismissed) > .promo-hint {
+    visibility: visible;
+    opacity: 1;
+    transition: opacity .12s ease .15s, visibility 0s linear .15s;
+}
 .promo-break { min-width: 0; padding: .65rem; border: 1px solid var(--promo-border); border-radius: .5rem; }
 .promo-break:nth-child(even) { background: var(--promo-soft); }
 .promo-break-heading { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: .55rem; align-items: end; }
@@ -175,6 +221,38 @@ button.promo-chip:not(:disabled):hover { border-color: var(--promo-accent); }
    Cần !important vì Blazorise đặt lề ô 1.25rem !important, riêng lề đã chiếm nửa bảng ở 1366. */
 .promo-page .table.promo-list :is(th, td) { padding-inline: .45rem !important; }
 .promo-page .table.promo-list td.promo-nowrap { white-space: nowrap; }
+/* 15 cột: ở 1366 bảng cuộn ngang trong khung của nó (cả trang không cuộn), tên không bị bóp còn một từ mỗi dòng.
+   Cột Thao tác ghim bên phải để bấm được ngay. Ô ghim cần nền đặc; màu rê chuột / dòng đã chọn của Bootstrap
+   vẽ bằng bóng đổ phía trên nền nên vẫn hiện. Vạch bên trái tách cột ghim khỏi phần đang cuộn bên dưới. */
+.promo-page .table.promo-list :is(th, td).promo-row-no {
+    width: 1%;
+    white-space: nowrap;
+    text-align: end;
+    font-variant-numeric: tabular-nums;
+}
+.promo-page .table.promo-list td.promo-row-no { color: var(--promo-muted); }
+.promo-page .table.promo-list td.promo-list-code { white-space: nowrap; }
+.promo-page .table.promo-list td.promo-list-name { min-width: 12rem; }
+.promo-page .table.promo-list td.promo-list-label { min-width: 6.5rem; }
+/* Nền cần !important: giao diện LeptonX đặt nền mọi ô bảng là «inherit !important» (trong suốt). */
+.promo-page .table.promo-list :is(th, td).promo-pinned {
+    position: sticky;
+    inset-inline-end: 0;
+    z-index: 1;
+    width: 1%;
+    background-color: var(--promo-surface) !important;
+}
+.promo-page .table.promo-list :is(th, td).promo-pinned::before {
+    content: "";
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 0;
+    width: 1px;
+    background: var(--promo-border);
+    box-shadow: -3px 0 6px #00000014;
+    pointer-events: none;
+}
+.promo-page .table.promo-list .promo-pinned .promo-actions { flex-wrap: nowrap; }
 
 /* Danh sách CTKM: chọn nhiều. Ô tích chiếm cả ô để bấm dễ; thanh thao tác luôn giữ chỗ nên tích dòng đầu tiên
    không đẩy bảng xuống (bấm tiếp không trượt sang dòng khác). */

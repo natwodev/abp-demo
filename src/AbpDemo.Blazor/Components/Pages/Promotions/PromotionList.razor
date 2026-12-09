@@ -106,6 +106,7 @@
         <div class="promo-table-wrap" data-test-id="grid-promotions">
             <Table Narrow Hoverable Class="promo-list">
                 <TableHeader><TableRow>
+                    <TableHeaderCell Class="promo-row-no">@L["PromoUI:RowNo"]</TableHeaderCell>
                     @if (CanSelect)
                     {
                         <TableHeaderCell Class="promo-select">
@@ -123,13 +124,19 @@
                     <TableHeaderCell>@L["PromoUI:FromDate"]</TableHeaderCell>
                     <TableHeaderCell>@L["PromoUI:ToDate"]</TableHeaderCell>
                     <TableHeaderCell>@L["PromoUI:Status"]</TableHeaderCell>
-                    <TableHeaderCell>@L["PromoUI:Actions"]</TableHeaderCell>
+                    <TableHeaderCell>@L["PromoUI:CreatedDate"]</TableHeaderCell>
+                    <TableHeaderCell>@L["PromoUI:CreatedBy"]</TableHeaderCell>
+                    <TableHeaderCell>@L["PromoUI:ModifiedDate"]</TableHeaderCell>
+                    <TableHeaderCell>@L["PromoUI:ModifiedBy"]</TableHeaderCell>
+                    <TableHeaderCell Class="promo-pinned">@L["PromoUI:Actions"]</TableHeaderCell>
                 </TableRow></TableHeader>
                 <TableBody>
-                    @foreach (var item in Items)
+                    @foreach (var (item, index) in Items.Select((x, i) => (x, i)))
                     {
                         var selected = Selected.Contains(item.Id);
                         <tr @key="item.Id" class="promo-clickable @(selected ? "promo-selected" : null)" @onclick="() => Open(item.Id)">
+                            @* Số thứ tự đánh tiếp theo trang: trang 2 bắt đầu từ 21. *@
+                            <td class="promo-row-no" data-test-id="row-no">@(Skip + index + 1)</td>
                             @if (CanSelect)
                             {
                                 @* Bấm ô tích (hay chỗ trống quanh nó) không mở chương trình. *@
@@ -140,14 +147,18 @@
                                     </label>
                                 </td>
                             }
-                            <td><a href="@($"promotions/builder/{item.Id}")" @onclick:stopPropagation>@item.Code</a></td>
-                            <td>@item.Description</td><td>@Label(item.PromotionType)</td><td>@Label(item.PromoBy)</td>
-                            <td>@Label(item.BreakBy)</td><td class="promo-nowrap">@Date(item.FromDate)</td><td class="promo-nowrap">@Date(item.ToDate)</td>
+                            <td class="promo-list-code"><a href="@($"promotions/builder/{item.Id}")" @onclick:stopPropagation>@item.Code</a></td>
+                            <td class="promo-list-name">@item.Description</td><td class="promo-list-label">@Label(item.PromotionType)</td>
+                            <td class="promo-list-label">@Label(item.PromoBy)</td><td class="promo-list-label">@Label(item.BreakBy)</td><td class="promo-nowrap">@Date(item.FromDate)</td><td class="promo-nowrap">@Date(item.ToDate)</td>
                             <td>
                                 <span class="promo-status promo-status-@item.Status"
                                       title="@item.PendingStep?.LevelName">@StatusText(item.Status, item.PendingStep?.Order, item.PendingStep?.Total ?? 0)</span>
                             </td>
-                            <td @onclick:stopPropagation>
+                            <td class="promo-nowrap" data-test-id="created-at">@StampText(item.CreationTime)</td>
+                            <td data-test-id="created-by">@item.CreatorName</td>
+                            <td class="promo-nowrap" data-test-id="modified-at">@StampText(item.LastModificationTime)</td>
+                            <td data-test-id="modified-by">@item.LastModifierName</td>
+                            <td class="promo-pinned" @onclick:stopPropagation>
                                 <div class="promo-actions">
                                     @if (CanDuplicate)
                                     {
@@ -163,7 +174,7 @@
                             </td>
                         </tr>
                     }
-                    @if (!Busy && Items.Count == 0) { <tr><td colspan="@(CanSelect ? 10 : 9)">@L["PromoUI:NoResults"]</td></tr> }
+                    @if (!Busy && Items.Count == 0) { <tr><td colspan="@(CanSelect ? 15 : 14)">@L["PromoUI:NoResults"]</td></tr> }
                 </TableBody>
             </Table>
         </div>
@@ -247,6 +258,14 @@
         if (CanApprove)
             AwaitingCount = await Promotions.GetAwaitingMyApprovalCountAsync();
     }
+
+    /// <summary>
+    /// Ngày giờ tạo / sửa dạng 09/12/2026 14:05:09. Máy chủ lưu giờ máy (cột không kèm múi giờ) nên hiện nguyên;
+    /// chỉ khi giá trị mang nhãn UTC mới đổi sang giờ máy. Chưa có (chưa sửa lần nào) thì để trống.
+    /// </summary>
+    private static string StampText(DateTime? value) => value is not { } time || time == default
+        ? ""
+        : (time.Kind == DateTimeKind.Utc ? time.ToLocalTime() : time).ToString("dd/MM/yyyy HH:mm:ss", CultureInfo.InvariantCulture);
 
     private static bool CanBeDeleted(PromotionListItemDto item) => item.Status.IsDeletable();
     private static bool CanBeCancelled(PromotionListItemDto item) => item.Status == PromotionStatus.Completed;

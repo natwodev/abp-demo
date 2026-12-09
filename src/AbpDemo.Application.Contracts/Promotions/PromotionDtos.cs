@@ -12,9 +12,15 @@ public class PromotionListInput : PagedResultRequestDto
     public bool AwaitingMyApproval { get; set; }
 }
 
+/// <summary>
+/// Một dòng của danh sách CTKM. Giờ tạo / sửa là giờ máy chủ như đang lưu (không đổi múi giờ);
+/// người tạo / sửa là tên đăng nhập, trống khi không rõ (dữ liệu mẫu) hoặc chưa sửa lần nào.
+/// </summary>
 public sealed record PromotionListItemDto(Guid Id, string Code, string Description, PromotionType PromotionType,
     PromoBy PromoBy, BreakBy BreakBy, DateOnly FromDate, DateOnly? ToDate, PromotionStatus Status,
-    int DocStatus, string ConcurrencyStamp, PromotionPendingStepDto? PendingStep = null);
+    int DocStatus, string ConcurrencyStamp, PromotionPendingStepDto? PendingStep = null,
+    DateTime CreationTime = default, string? CreatorName = null,
+    DateTime? LastModificationTime = null, string? LastModifierName = null);
 
 public class SavePromotionDto
 {

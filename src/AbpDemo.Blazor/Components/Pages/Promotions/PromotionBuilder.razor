@@ -185,13 +185,26 @@
                 </PromoSection>
                 <PromoSection TestId="section-limits" Title="@L["PromoUI:Limits"]">
                     <fieldset class="promo-fieldset promo-limit-fields" disabled="@(!Editable || Busy)">
+                        @* Rê chuột hoặc focus vào từng ô để xem giải thích ngắn (cả khi form chỉ đọc). *@
                         <div class="promo-check-grid">
-                            <label class="promo-check"><input class="form-check-input" type="checkbox" @bind="model.AutoAddFreeItem" /> @L["PromoUI:AutoGifts"]</label>
-                            <label class="promo-check"><input class="form-check-input" type="checkbox" @bind="model.DeductDiscountedAmountOfQuantity" /> @L["PromoUI:Deduct"]</label>
-                            <label class="promo-check"><input class="form-check-input" type="checkbox" @bind="model.ApplyOnlyThisPromo" /> @L["PromoUI:OnlyThis"]</label>
-                            <label class="promo-check"><input class="form-check-input" type="checkbox" @bind="model.FirstOrderByCustomer" /> @L["PromoUI:FirstCustomer"]</label>
-                            <label class="promo-check"><input class="form-check-input" type="checkbox" @bind="model.FirstOrderByPromoProgram" /> @L["PromoUI:FirstProgram"]</label>
-                            <label class="promo-check"><input class="form-check-input" type="checkbox" @bind="model.PopupToSelectFreeItem" /> @L["PromoUI:GiftPopup"]</label>
+                            <PromoHint Text="@L["PromoUI:AutoGiftsHint"]" ReadOnly="@(!Editable)" TestId="hint-auto-gifts" Context="hint">
+                                <label class="promo-check"><input class="form-check-input" type="checkbox" aria-describedby="@hint" @bind="model.AutoAddFreeItem" /> @L["PromoUI:AutoGifts"]</label>
+                            </PromoHint>
+                            <PromoHint Text="@L["PromoUI:DeductHint"]" ReadOnly="@(!Editable)" TestId="hint-deduct" Context="hint">
+                                <label class="promo-check"><input class="form-check-input" type="checkbox" aria-describedby="@hint" @bind="model.DeductDiscountedAmountOfQuantity" /> @L["PromoUI:Deduct"]</label>
+                            </PromoHint>
+                            <PromoHint Text="@L["PromoUI:OnlyThisHint"]" ReadOnly="@(!Editable)" TestId="hint-only-this" Context="hint">
+                                <label class="promo-check"><input class="form-check-input" type="checkbox" aria-describedby="@hint" @bind="model.ApplyOnlyThisPromo" /> @L["PromoUI:OnlyThis"]</label>
+                            </PromoHint>
+                            <PromoHint Text="@L["PromoUI:FirstCustomerHint"]" ReadOnly="@(!Editable)" TestId="hint-first-customer" Context="hint">
+                                <label class="promo-check"><input class="form-check-input" type="checkbox" aria-describedby="@hint" @bind="model.FirstOrderByCustomer" /> @L["PromoUI:FirstCustomer"]</label>
+                            </PromoHint>
+                            <PromoHint Text="@L["PromoUI:FirstProgramHint"]" ReadOnly="@(!Editable)" TestId="hint-first-program" Context="hint">
+                                <label class="promo-check"><input class="form-check-input" type="checkbox" aria-describedby="@hint" @bind="model.FirstOrderByPromoProgram" /> @L["PromoUI:FirstProgram"]</label>
+                            </PromoHint>
+                            <PromoHint Text="@L["PromoUI:GiftPopupHint"]" ReadOnly="@(!Editable)" TestId="hint-gift-popup" Context="hint">
+                                <label class="promo-check"><input class="form-check-input" type="checkbox" aria-describedby="@hint" @bind="model.PopupToSelectFreeItem" /> @L["PromoUI:GiftPopup"]</label>
+                            </PromoHint>
                         </div>
                         <div>
                             <div class="promo-field-caption">@L["PromoUI:Exclusions"]</div>

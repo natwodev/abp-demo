@@ -27,18 +27,22 @@ public partial class PromotionAppService(PromotionManager manager, PromotionRule
     {
         var query = await FilterProgramsAsync(input);
         var count = await AsyncExecuter.LongCountAsync(query);
-        var page = await AsyncExecuter.ToListAsync(query.OrderBy(x => x.Code)
+        // Mới tạo lên đầu; cùng giờ tạo (vd dữ liệu mẫu) thì theo mã cho thứ tự cố định giữa các trang.
+        // Chỉ danh sách này đổi thứ tự: xuất Excel và các ô chọn chương trình vẫn xếp theo mã như cũ.
+        var page = await AsyncExecuter.ToListAsync(query.OrderByDescending(x => x.CreationTime).ThenBy(x => x.Code)
             .Skip(input.SkipCount).Take(input.MaxResultCount));
         var pendingIds = page.Where(x => x.Status == PromotionStatus.PendingApproval).Select(x => x.Id).ToArray();
         var steps = (await Repository<PromotionApprovalStep>().GetListAsync(x => pendingIds.Contains(x.ProgramId)))
             .ToLookup(x => (x.ProgramId, x.SubmissionNo));
+        var users = await NamesAsync(page.SelectMany(x => new[] { x.CreatorId, x.LastModifierId }));
         return new(count, page.Select(x =>
         {
             var group = steps[(x.Id, x.SubmissionNo)];
             var pending = group.FirstOrDefault(y => y.Status == PromotionApprovalStatus.Pending);
             return new PromotionListItemDto(x.Id, x.Code, x.Description, x.PromotionType, x.PromoBy, x.BreakBy,
                 x.FromDate, x.ToDate, x.Status, x.DocStatus, x.ConcurrencyStamp,
-                pending is null ? null : new(pending.Order, group.Count(), pending.LevelName));
+                pending is null ? null : new(pending.Order, group.Count(), pending.LevelName),
+                x.CreationTime, Name(x.CreatorId, users), x.LastModificationTime, Name(x.LastModifierId, users));
         }).ToList());
     }
 
@@ -327,6 +331,10 @@ public partial class PromotionAppService(PromotionManager manager, PromotionRule
     private async Task<Dictionary<Guid, string>> NamesAsync(IEnumerable<Guid?> ids)
     {
         var keys = ids.OfType<Guid>().Distinct().ToArray();
+        if (keys.Length == 0)
+            return [];
+        // Người đã bị xoá tài khoản vẫn hiện đúng tên đăng nhập ở những dòng họ đã tạo / sửa.
+        using var withDeleted = DataFilter.Disable<ISoftDelete>();
         var users = await Repository<IdentityUser>().GetListAsync(x => keys.Contains(x.Id));
         return users.ToDictionary(x => x.Id, x => x.UserName);
     }
